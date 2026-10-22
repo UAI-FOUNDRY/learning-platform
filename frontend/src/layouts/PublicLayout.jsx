@@ -6,7 +6,7 @@ import Footer from '../components/layout/Footer';
 export default function PublicLayout() {
   return (
     <div className="min-h-screen flex flex-col bg-mocha text-brown-soft selection:bg-burgundy selection:text-mocha">
-      <Navbar />
+      <Navbar variant="public" />
       <main className="flex-1">
         <Outlet />
       </main>

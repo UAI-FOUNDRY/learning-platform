@@ -7,92 +7,74 @@ export default {
   theme: {
     extend: {
       colors: {
-        // EXACT THREE-COLOR PALETTE
-        // 1. Mocha Cream — #E8DCC6 (70% — primary background, cards, main surfaces)
+        // Teammates' Dashboard Color Tokens
+        brand: {
+          primary: 'var(--brand-primary)',
+          'primary-hover': 'var(--brand-primary-hover)',
+          red: 'var(--brand-red)',
+          'red-hover': 'var(--brand-red-hover)',
+          hover: 'var(--brand-hover)',
+          ring: 'var(--brand-ring)',
+        },
+        surface: {
+          page: 'var(--bg-page)',
+          sidebar: 'var(--bg-sidebar)',
+          card: 'var(--bg-card)',
+          elevated: 'var(--bg-elevated)',
+          hover: 'var(--surface-hover)',
+        },
+        content: {
+          primary: 'var(--text-primary)',
+          secondary: 'var(--text-secondary)',
+          muted: 'var(--text-muted)',
+          main: 'var(--text-primary)',
+        },
+        subtle: {
+          border: 'var(--border-color)',
+        },
+        status: {
+          success: 'var(--status-success)',
+          warning: 'var(--status-warning)',
+          error: 'var(--status-error)',
+        },
+
+        // LearnSpace Warm Three-Color Theme Tokens
         mocha: {
           DEFAULT: '#E8DCC6',
-          surface: '#F2E9DB',
-          light: '#F5EEE2',
-          dark: '#D8CCA',
+          surface: '#FAF6EE',
+          card: '#FFFAF2',
+          border: '#D8CBB5',
         },
-        // 2. Cosmic Latte — #B7A89A (20% — secondary sections, borders, muted backgrounds)
         cosmic: {
           DEFAULT: '#B7A89A',
-          muted: '#DDD1C4',
-          border: '#B7A89A',
-          light: '#C9BEB3',
-          dark: '#9A8A7C',
+          light: '#DDD1C4',
+          dark: '#938577',
         },
-        // 3. Deep Burgundy — #722F37 (10% — primary buttons, active navigation, highlights)
         burgundy: {
           DEFAULT: '#722F37',
           hover: '#5C242B',
-          dark: '#3A151A',
-          light: '#EFE5E6',
+          dark: '#4A1D23',
+          light: '#8B3A44',
         },
-
-        // Semantic mappings for compatibility across existing components:
-        cream: {
-          DEFAULT: '#E8DCC6',
-          soft: '#F2E9DB',
+        brown: {
+          soft: '#3A271C',
+          muted: '#634A3C',
+          cream: '#FFFDF9',
         },
-        'off-white': '#F2E9DB',
-        'warm-brown': {
-          DEFAULT: '#722F37',
-          dark: '#351419',
-          soft: '#4A2F33',
-        },
-        'brown-soft': '#4A2F33',
-        'warm-border': '#B7A89A',
-
-        // Accents mapped to Deep Burgundy / Cosmic Latte tones:
-        terracotta: {
-          DEFAULT: '#722F37',
-          deep: '#5C242B',
-          light: '#EFE5E6',
-        },
-        marigold: {
-          DEFAULT: '#722F37',
-          dark: '#5C242B',
-          light: '#EFE5E6',
-        },
-        olive: {
-          DEFAULT: '#722F37',
-          light: '#EFE5E6',
-          tint: '#DDD1C4',
-        },
-        teal: {
-          DEFAULT: '#722F37',
-          tint: '#DDD1C4',
-          soft: '#E8DCC6',
-        },
-        plum: {
-          DEFAULT: '#722F37',
-          light: '#EFE5E6',
-        },
-        coral: {
-          DEFAULT: '#722F37',
-          light: '#EFE5E6',
-        },
-        peach: {
-          DEFAULT: '#DDD1C4',
-          soft: '#E8DCC6',
-        },
-        butter: {
-          DEFAULT: '#F2E9DB',
-          soft: '#E8DCC6',
-        },
+        accent: {
+          gold: '#F2C078',
+          terracotta: '#E8A08A',
+        }
       },
       fontFamily: {
-        serif: ['Fraunces', 'Lora', 'Georgia', 'serif'],
-        sans: ['"DM Sans"', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+        sans: ['DM Sans', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        serif: ['Fraunces', 'serif'],
       },
       boxShadow: {
-        'warm-sm': '0 2px 5px rgba(114, 47, 55, 0.05)',
-        'warm-md': '0 6px 16px -2px rgba(114, 47, 55, 0.08)',
-        'warm-lg': '0 14px 28px -4px rgba(114, 47, 55, 0.12)',
-        'warm-dark': '0 14px 30px -4px rgba(0, 0, 0, 0.35)',
-      },
+        'warm-sm': '0 2px 8px -2px rgba(58, 39, 28, 0.08), 0 1px 3px -1px rgba(58, 39, 28, 0.05)',
+        'warm-md': '0 6px 20px -4px rgba(58, 39, 28, 0.12), 0 2px 6px -2px rgba(58, 39, 28, 0.06)',
+        'warm-lg': '0 12px 32px -6px rgba(58, 39, 28, 0.16), 0 4px 12px -3px rgba(58, 39, 28, 0.08)',
+      }
     },
   },
   plugins: [],

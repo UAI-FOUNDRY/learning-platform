@@ -1,17 +1,48 @@
 // frontend/src/components/layout/Navbar.jsx
-import React, { useState, useEffect, useContext } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useRef, useEffect, useContext } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { AuthContext } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
+import {
+  getLocalNotifications,
+  getLocalUnreadCount,
+  markAsRead,
+  markAllAsRead,
+  subscribeToNotifications,
+  formatRelativeTime
+} from '../../services/notificationService';
 
-const Navbar = () => {
+export default function Navbar({
+  variant = 'public',
+  isSidebarCollapsed = false,
+  onToggleSidebar,
+  onOpenMobileSidebar,
+  pageTitle
+}) {
+  const auth = useContext(AuthContext);
+  const authHook = useAuth ? useAuth() : null;
+  const user = auth?.user || authHook?.user || null;
+  const logout = auth?.logout || authHook?.logoutSession || null;
+
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Admin Top Bar State
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [notificationsList, setNotificationsList] = useState(() => {
+    try { return getLocalNotifications(); } catch { return []; }
+  });
+  const [unreadCount, setUnreadCount] = useState(() => {
+    try { return getLocalUnreadCount(); } catch { return 0; }
+  });
+  const [notificationToast, setNotificationToast] = useState(null);
+
+  // Public Navbar State
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  const auth = useContext(AuthContext);
-  const user = auth?.user || null;
-  const logout = auth?.logout || null;
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 12);
@@ -19,22 +50,267 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Close mobile menu on route change
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname, location.hash]);
 
-  // Close mobile menu on Escape key
+  // Notifications subscription
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && mobileMenuOpen) {
-        setMobileMenuOpen(false);
-      }
+    const handleUpdate = () => {
+      try {
+        setNotificationsList(getLocalNotifications());
+        setUnreadCount(getLocalUnreadCount());
+      } catch {}
     };
+    try {
+      return subscribeToNotifications(handleUpdate);
+    } catch {}
+  }, []);
+
+  const profileRef = useRef(null);
+  const notificationsRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const searchModalRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setIsProfileOpen(false);
+      }
+      if (notificationsRef.current && !notificationsRef.current.contains(event.target)) {
+        setIsNotificationsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Global Ctrl+K / Cmd+K listener for admin search
+  useEffect(() => {
+    if (variant !== 'admin') return;
+    function handleKeyDown(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen(prev => !prev);
+      }
+      if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+        setIsProfileOpen(false);
+        setIsNotificationsOpen(false);
+      }
+    }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileMenuOpen]);
+  }, [variant]);
 
+  const handleLogout = async () => {
+    setIsProfileOpen(false);
+    if (logout) {
+      await logout();
+    } else {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('token');
+      localStorage.removeItem('refresh_token');
+      localStorage.removeItem('user');
+    }
+    navigate('/login');
+  };
+
+  // ==============================================================
+  // 1. SUPER ADMIN VARIANT TOP BAR (Teammate implementation)
+  // ==============================================================
+  if (variant === 'admin') {
+    const defaultTitle = location.pathname.includes('/approvals')
+      ? 'Course Approvals'
+      : location.pathname.includes('/users')
+      ? 'User Management'
+      : location.pathname.includes('/categories')
+      ? 'Category Management'
+      : location.pathname.includes('/organizations')
+      ? 'Organization Management'
+      : location.pathname.includes('/reports')
+      ? 'Reports & Analytics'
+      : location.pathname.includes('/activity-logs')
+      ? 'Activity Logs'
+      : location.pathname.includes('/assessments')
+      ? 'Assessments Management'
+      : location.pathname.includes('/review')
+      ? 'Course Quality Review'
+      : location.pathname.includes('/settings')
+      ? 'Platform Settings'
+      : location.pathname.includes('/notifications')
+      ? 'Notifications'
+      : 'Dashboard';
+
+    const currentTitle = pageTitle || defaultTitle;
+
+    const quickLinks = [
+      { label: 'Admin Dashboard', to: '/admin/dashboard', desc: 'Platform overview and stats' },
+      { label: 'Notifications', to: '/admin/notifications', desc: 'System alerts, approvals, and administrative notifications' },
+      { label: 'Course Approvals Queue', to: '/admin/approvals', desc: 'Review pending course submissions' },
+      { label: 'User Management', to: '/admin/users', desc: 'Manage learners, professors, and roles' },
+      { label: 'Assessments Management', to: '/admin/assessments', desc: 'Quizzes, assignments, and test governance' },
+      { label: 'Categories Taxonomy', to: '/admin/categories', desc: 'Browse course classification' },
+      { label: 'Organizations', to: '/admin/organizations', desc: 'University and corporate partners' },
+      { label: 'Reports & Analytics', to: '/admin/reports', desc: 'Platform usage & enrollment reports' },
+      { label: 'Activity Logs', to: '/admin/activity-logs', desc: 'Audit trail of administrative actions and platform events' },
+      { label: 'Platform Settings', to: '/admin/settings', desc: 'Configure platform parameters, notifications & maintenance' }
+    ].filter(item => item.label.toLowerCase().includes(searchQuery.toLowerCase()) || item.desc.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    return (
+      <header className="sticky top-0 z-30 h-16 bg-[#E2DCD4] border-b border-[#B6AA9A] px-4 sm:px-6 flex items-center justify-between transition-colors duration-200">
+        {/* Left: Sidebar Toggle & Breadcrumbs */}
+        <div className="flex items-center gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            className="lg:hidden p-2 rounded-lg text-[#514940] hover:bg-[#C8BBAA]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
+            aria-label="Open mobile navigation"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            className="hidden lg:flex p-2 rounded-lg text-[#514940] hover:bg-[#C8BBAA]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] transition-colors"
+            title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              {isSidebarCollapsed ? (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+              ) : (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+              )}
+            </svg>
+          </button>
+
+          <div className="flex items-center text-[15px] font-medium">
+            <span className="text-[#71675D] hidden sm:inline">Super Admin</span>
+            <span className="text-[#B6AA9A] mx-2 hidden sm:inline">/</span>
+            <span className="text-[#211E1A] font-semibold truncate max-w-[180px] sm:max-w-xs md:max-w-md">
+              {currentTitle}
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Search, Notifications, Profile */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#B6AA9A] bg-[#EAE3DA] text-[#514940] hover:border-[#D92D2D] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] transition-colors shadow-2xs"
+            aria-label="Open global search (Press Ctrl+K)"
+          >
+            <svg className="w-4 h-4 text-[#D92D2D]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span className="hidden md:inline">Quick search...</span>
+            <kbd className="hidden md:inline text-[10px] font-semibold uppercase tracking-wider bg-[#E2DCD4] text-[#71675D] px-1.5 py-0.5 rounded border border-[#B6AA9A]">
+              Ctrl K
+            </kbd>
+          </button>
+
+          {/* Notifications Dropdown */}
+          <div className="relative" ref={notificationsRef}>
+            <button
+              type="button"
+              onClick={() => setIsNotificationsOpen(prev => !prev)}
+              className="relative p-2 rounded-lg text-[#514940] hover:bg-[#C8BBAA]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] transition-colors"
+              aria-label={unreadCount > 0 ? `View notifications, ${unreadCount} unread` : 'View notifications, no unread'}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              {unreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#D92D2D] opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#D92D2D]"></span>
+                </span>
+              )}
+            </button>
+
+            {isNotificationsOpen && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#EAE3DA] rounded-xl shadow-xl border border-[#B6AA9A] py-2 z-50 animate-fade-in">
+                <div className="px-4 py-2 border-b border-[#B6AA9A] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm text-[#211E1A]">Notifications</span>
+                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+                      unreadCount > 0 ? 'bg-[#E2DCD4] text-[#D92D2D] border-[#B6AA9A]' : 'bg-[#E2DCD4] text-[#71675D] border-[#B6AA9A]'
+                    }`}>
+                      {unreadCount > 0 ? `${unreadCount} new` : 'All caught up'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await markAllAsRead();
+                      setNotificationsList(getLocalNotifications());
+                      setUnreadCount(0);
+                    }}
+                    className="text-xs text-[#D92D2D] hover:underline"
+                  >
+                    Mark all read
+                  </button>
+                </div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-[#B6AA9A]/40">
+                  {notificationsList.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[#71675D]">No notifications</div>
+                  ) : (
+                    notificationsList.map(n => (
+                      <div key={n.id} className={`p-3 text-xs ${n.is_read ? 'opacity-70' : 'bg-[#C8BBAA]/20'}`}>
+                        <p className="font-semibold text-[#211E1A]">{n.title}</p>
+                        <p className="text-[#514940] mt-0.5">{n.message}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Admin Profile Dropdown */}
+          <div className="relative" ref={profileRef}>
+            <button
+              type="button"
+              onClick={() => setIsProfileOpen(prev => !prev)}
+              className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-[#C8BBAA]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] transition-colors"
+            >
+              <div className="w-8 h-8 rounded-full bg-[#D92D2D] text-white flex items-center justify-center text-xs font-bold shadow-xs">
+                {user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'A'}
+              </div>
+              <span className="hidden sm:inline text-sm font-semibold text-[#211E1A]">
+                {user?.full_name || 'Super Admin'}
+              </span>
+            </button>
+
+            {isProfileOpen && (
+              <div className="absolute right-0 mt-2 w-56 bg-[#EAE3DA] rounded-xl shadow-xl border border-[#B6AA9A] py-1 z-50">
+                <div className="px-4 py-2 border-b border-[#B6AA9A]">
+                  <p className="text-xs font-semibold text-[#211E1A]">{user?.full_name || 'Super Admin'}</p>
+                  <p className="text-[11px] text-[#71675D] truncate">{user?.email || 'admin@example.com'}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full text-left px-4 py-2 text-xs font-medium text-[#D92D2D] hover:bg-[#C8BBAA]/50"
+                >
+                  Sign Out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
+  // ==============================================================
+  // 2. PUBLIC LEARNSPACE NAVBAR (fab3a6b warm landing theme)
+  // ==============================================================
   const handleSectionNavigation = (e, sectionId) => {
     e.preventDefault();
     setMobileMenuOpen(false);
@@ -58,7 +334,7 @@ const Navbar = () => {
     if (!user) return '/login';
     const role = String(user.role || '').toLowerCase();
     if (role.includes('admin')) return '/admin/dashboard';
-    if (role.includes('instructor')) return '/instructor/dashboard';
+    if (role.includes('instructor') || role.includes('professor')) return '/instructor/dashboard';
     return '/learner/dashboard';
   };
 
@@ -159,15 +435,13 @@ const Navbar = () => {
               >
                 Dashboard
               </Link>
-              {logout && (
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="px-3 py-2 rounded-xl text-sm font-medium text-brown-soft hover:text-burgundy active:scale-95 transition-all"
-                >
-                  Sign Out
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3 py-2 rounded-xl text-sm font-medium text-brown-soft hover:text-burgundy active:scale-95 transition-all"
+              >
+                Sign Out
+              </button>
             </>
           ) : (
             <>
@@ -209,7 +483,7 @@ const Navbar = () => {
         </div>
       </nav>
 
-      {/* Accessible Mobile Slide/Fade Menu */}
+      {/* Accessible Mobile Menu */}
       {mobileMenuOpen && (
         <div
           className="lg:hidden bg-mocha-surface border-b border-cosmic px-4 pt-3 pb-6 space-y-1 shadow-warm-md"
@@ -258,15 +532,13 @@ const Navbar = () => {
                 >
                   Dashboard
                 </Link>
-                {logout && (
-                  <button
-                    type="button"
-                    onClick={logout}
-                    className="w-full py-2 px-4 rounded-xl text-center text-sm font-medium text-brown-soft hover:text-burgundy"
-                  >
-                    Sign Out
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full py-2 px-4 rounded-xl text-center text-sm font-medium text-brown-soft hover:text-burgundy"
+                >
+                  Sign Out
+                </button>
               </>
             ) : (
               <>
@@ -289,6 +561,4 @@ const Navbar = () => {
       )}
     </header>
   );
-};
-
-export default Navbar;
+}

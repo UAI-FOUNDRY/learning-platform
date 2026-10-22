@@ -1,4 +1,10 @@
+/**
+ * Comprehensive Course Records Dataset
+ * Shared between Public Catalog, Landing Page, and Super Admin Course Management.
+ */
+
 export const mockCourses = [
+  // Curated Featured Courses for Public Catalog and Landing Page
   {
     id: '1',
     title: 'Introduction to Computer Science with Python',
@@ -6,7 +12,12 @@ export const mockCourses = [
     level: 'Beginner',
     category: 'Computer Science',
     instructor: 'Sarah Chen',
-    thumbnail_url: '/images/courses/python.jpg'
+    thumbnail_url: '/images/courses/python.jpg',
+    status: 'Published',
+    enrolledCount: 320,
+    modulesCount: 6,
+    rating: 4.9,
+    ratingCount: 84
   },
   {
     id: '2',
@@ -15,7 +26,12 @@ export const mockCourses = [
     level: 'Intermediate',
     category: 'Software Engineering',
     instructor: 'Alex Rivera',
-    thumbnail_url: '/images/courses/web_dev.jpg'
+    thumbnail_url: '/images/courses/web_dev.jpg',
+    status: 'Published',
+    enrolledCount: 245,
+    modulesCount: 8,
+    rating: 4.8,
+    ratingCount: 62
   },
   {
     id: '3',
@@ -24,7 +40,12 @@ export const mockCourses = [
     level: 'Advanced',
     category: 'Data & AI',
     instructor: 'Marcus Vance',
-    thumbnail_url: '/images/courses/ai_ml.jpg'
+    thumbnail_url: '/images/courses/ai_ml.jpg',
+    status: 'Published',
+    enrolledCount: 198,
+    modulesCount: 10,
+    rating: 4.9,
+    ratingCount: 51
   },
   {
     id: '4',
@@ -33,7 +54,12 @@ export const mockCourses = [
     level: 'Intermediate',
     category: 'Computer Science',
     instructor: 'Elena Rostova',
-    thumbnail_url: '/images/courses/algorithms.jpg'
+    thumbnail_url: '/images/courses/algorithms.jpg',
+    status: 'Published',
+    enrolledCount: 280,
+    modulesCount: 7,
+    rating: 4.7,
+    ratingCount: 73
   },
   {
     id: '5',
@@ -42,7 +68,12 @@ export const mockCourses = [
     level: 'Intermediate',
     category: 'Software Engineering',
     instructor: 'Devon Bradley',
-    thumbnail_url: '/images/courses/cloud.jpg'
+    thumbnail_url: '/images/courses/cloud.jpg',
+    status: 'Published',
+    enrolledCount: 165,
+    modulesCount: 5,
+    rating: 4.8,
+    ratingCount: 39
   },
   {
     id: '6',
@@ -51,6 +82,125 @@ export const mockCourses = [
     level: 'Beginner',
     category: 'Security',
     instructor: 'Priya Sharma',
-    thumbnail_url: '/images/courses/cybersecurity.jpg'
+    thumbnail_url: '/images/courses/cybersecurity.jpg',
+    status: 'Published',
+    enrolledCount: 210,
+    modulesCount: 6,
+    rating: 4.9,
+    ratingCount: 55
+  },
+
+  // Administrative Review & Management Courses (Teammates' Data)
+  {
+    id: 'crs-201',
+    title: 'Kubernetes in Production: Zero to Hero',
+    description: 'Master container orchestration, Helm charts, ingress controllers, and production cluster security.',
+    instructor: 'Marcus Vance',
+    category: 'Cloud Engineering',
+    level: 'Intermediate',
+    createdAt: '2026-10-16T14:30:00Z',
+    status: 'Published',
+    enrolledCount: 142,
+    modulesCount: 8,
+    rating: 4.9,
+    ratingCount: 38
+  },
+  {
+    id: 'crs-202',
+    title: 'Deep Learning with PyTorch 2.0',
+    description: 'Build transformer architectures, convolutional networks, and scalable model training pipelines.',
+    instructor: 'Prof. Elena Rostova',
+    category: 'Artificial Intelligence',
+    level: 'Advanced',
+    createdAt: '2026-10-15T10:15:00Z',
+    status: 'Published',
+    enrolledCount: 89,
+    modulesCount: 12,
+    rating: 4.8,
+    ratingCount: 29
+  },
+  {
+    id: 'c-app-101',
+    title: 'Advanced Microservices Architecture with Go',
+    description: 'Design distributed microservices using gRPC, event-driven messaging with Kafka, and domain-driven design.',
+    instructor: 'Dr. Aris Thorne',
+    category: 'Software Engineering',
+    level: 'Advanced',
+    createdAt: '2026-10-15T09:30:00Z',
+    status: 'Pending Review',
+    enrolledCount: 0,
+    modulesCount: 8,
+    rating: 0,
+    ratingCount: 0
+  },
+  {
+    id: 'c-app-102',
+    title: 'Modern Generative AI & Prompt Engineering',
+    description: 'Explore LLM fundamentals, retrieval-augmented generation (RAG), vector databases, and agent architectures.',
+    instructor: 'Prof. Elena Rostova',
+    category: 'Artificial Intelligence',
+    level: 'Intermediate',
+    createdAt: '2026-10-14T14:15:00Z',
+    status: 'Pending Review',
+    enrolledCount: 0,
+    modulesCount: 6,
+    rating: 0,
+    ratingCount: 0
+  },
+  {
+    id: 'crs-205',
+    title: 'Designing Accessible Systems (WCAG 2.2)',
+    description: 'Inclusive design patterns, screen reader compatibility, and universal accessibility auditing.',
+    instructor: 'Sarah Jenkins',
+    category: 'Design & UX',
+    level: 'Beginner',
+    createdAt: '2026-10-12T11:00:00Z',
+    status: 'Published',
+    enrolledCount: 76,
+    modulesCount: 5,
+    rating: 4.7,
+    ratingCount: 18
+  },
+  {
+    id: 'c-app-103',
+    title: 'Zero Trust Security Architecture & Identity',
+    description: 'Implement modern perimeterless security, OAuth2/OIDC federation, and mutual TLS policies.',
+    instructor: 'David K. Miller',
+    category: 'Cybersecurity',
+    level: 'Advanced',
+    createdAt: '2026-10-11T16:45:00Z',
+    status: 'Changes Requested',
+    enrolledCount: 0,
+    modulesCount: 7,
+    rating: 0,
+    ratingCount: 0
+  },
+  {
+    id: 'c-app-104',
+    title: 'Rust for High-Performance Systems',
+    description: 'Memory safety without garbage collection, concurrency primitives, and low-level network programming.',
+    instructor: 'Alex Rivera',
+    category: 'Systems Programming',
+    level: 'Intermediate',
+    createdAt: '2026-10-09T08:20:00Z',
+    status: 'Pending Review',
+    enrolledCount: 0,
+    modulesCount: 9,
+    rating: 0,
+    ratingCount: 0
+  },
+  {
+    id: 'crs-208',
+    title: 'Enterprise Database Optimization with PostgreSQL',
+    description: 'Query planning, indexing strategies, connection pooling with PgBouncer, and partition tuning.',
+    instructor: 'Maya Lin',
+    category: 'Database Systems',
+    level: 'Advanced',
+    createdAt: '2026-10-07T13:10:00Z',
+    status: 'Published',
+    enrolledCount: 114,
+    modulesCount: 8,
+    rating: 4.9,
+    ratingCount: 31
   }
 ];

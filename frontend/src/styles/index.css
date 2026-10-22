@@ -2,9 +2,416 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer base {
+  :root {
+    --color-mocha-cream: #E8DCC6;
+    --color-cosmic-latte: #B7A89A;
+    --color-deep-burgundy: #722F37;
+    --color-burgundy-hover: #5C242B;
+    --color-body-text: #4A2F33;
+    --color-border: #B7A89A;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+
+  body {
+    margin: 0;
+    background-color: #E8DCC6;
+    color: #4A2F33;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, .font-serif {
+    font-family: 'Fraunces', Lora, Georgia, serif;
+    letter-spacing: -0.015em;
+    color: #722F37;
+  }
 }
+
+/* ============================================================== */
+/* BUTTON STYLES (Deep Burgundy Primary, Cosmic/Cream Outlines)   */
+/* ============================================================== */
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.75rem 1.75rem;
+  background-color: #722F37 !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  box-shadow: 0 3px 10px rgba(114, 47, 55, 0.28);
+  transition: transform 0.22s ease-out, background-color 0.22s ease-out, box-shadow 0.22s ease-out;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .btn-primary:hover {
+    background-color: #5C242B !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 6px 18px rgba(114, 47, 55, 0.38);
+    transform: translateY(-2px);
+  }
+}
+
+.btn-primary:active {
+  background-color: #4A1B21 !important;
+  transform: translateY(0);
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.75rem 1.75rem;
+  background-color: transparent !important;
+  color: #722F37 !important;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  border-radius: 9999px;
+  border: 1.5px solid #722F37 !important;
+  transition: transform 0.22s ease-out, background-color 0.22s ease-out, border-color 0.22s ease-out, color 0.22s ease-out;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .btn-secondary:hover {
+    background-color: rgba(183, 168, 154, 0.25) !important;
+    color: #5C242B !important;
+    border-color: #5C242B !important;
+    transform: translateY(-2px);
+  }
+}
+
+.btn-secondary:active {
+  transform: translateY(0);
+}
+
+.btn-primary-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.75rem 1.75rem;
+  background-color: #FBF4E8 !important;
+  color: #3A151A !important;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  transition: transform 0.22s ease-out, background-color 0.22s ease-out, box-shadow 0.22s ease-out;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .btn-primary-dark:hover {
+    background-color: #FFFFFF !important;
+    color: #270E12 !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    transform: translateY(-2px);
+  }
+}
+
+.btn-primary-dark:active {
+  transform: translateY(0);
+}
+
+.btn-secondary-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.75rem 1.75rem;
+  background-color: transparent !important;
+  color: #FBF4E8 !important;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  border-radius: 9999px;
+  border: 1.5px solid #D8C2AC !important;
+  transition: transform 0.22s ease-out, background-color 0.22s ease-out, border-color 0.22s ease-out, color 0.22s ease-out;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .btn-secondary-dark:hover {
+    background-color: rgba(216, 194, 172, 0.2) !important;
+    border-color: #FBF4E8 !important;
+    color: #FFFFFF !important;
+    transform: translateY(-2px);
+  }
+}
+
+.btn-secondary-dark:active {
+  transform: translateY(0);
+}
+
+.nav-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1.25rem;
+  background-color: #722F37 !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  font-size: 0.875rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 6px rgba(114, 47, 55, 0.24);
+  transition: background-color 0.2s ease-out, transform 0.2s ease-out;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .nav-btn-primary:hover {
+    background-color: #5C242B !important;
+    color: #FFFFFF !important;
+    transform: translateY(-1px);
+  }
+}
+
+.nav-btn-primary:active {
+  background-color: #4A1B21 !important;
+  transform: translateY(0);
+}
+
+/* ============================================================== */
+/* CARD HOVER INTERACTIONS                                        */
+/* ============================================================== */
+
+.card-hover {
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1), border-color 260ms ease-out;
+}
+
+@media (hover: hover) {
+  .card-hover:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 16px 30px -6px rgba(114, 47, 55, 0.15), 0 4px 10px -2px rgba(114, 47, 55, 0.08);
+    border-color: #722F37;
+  }
+  .card-hover:hover .card-media-scale {
+    transform: scale(1.05);
+  }
+  .card-hover:hover .card-arrow-nudge {
+    transform: translateX(5px);
+  }
+}
+
+.card-hover:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.card-media-scale {
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.card-arrow-nudge {
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ============================================================== */
+/* HERO ENTRANCE & FLOATING ANIMATIONS                           */
+/* ============================================================== */
+
+@keyframes heroFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-hero-1 {
+  animation: heroFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-hero-2 {
+  opacity: 0;
+  animation: heroFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.animate-hero-3 {
+  opacity: 0;
+  animation: heroFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards;
+}
+
+.animate-hero-4 {
+  opacity: 0;
+  animation: heroFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.3s forwards;
+}
+
+.animate-hero-5 {
+  opacity: 0;
+  animation: heroFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.4s forwards;
+}
+
+/* Gentle floating movement for hero workspace and ambient cards */
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes gentleFloatReverse {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(4px);
+  }
+}
+
+.animate-float-slow {
+  animation: gentleFloat 5.5s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: gentleFloatReverse 4.8s ease-in-out infinite;
+}
+
+/* Progress bar smooth fill animation */
+@keyframes progressFill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: var(--progress-target, 80%);
+  }
+}
+
+.animate-progress-fill {
+  animation: progressFill 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Learning indicator subtle pulse */
+@keyframes subtlePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(0.9);
+  }
+}
+
+.animate-pulse-subtle {
+  animation: subtlePulse 2.6s ease-in-out infinite;
+}
+
+/* Terminal typing cursor */
+@keyframes blinkCursor {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+.animate-cursor {
+  animation: blinkCursor 0.85s infinite;
+}
+
+/* Learning path animated dashed curve */
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -120;
+  }
+}
+
+.animate-dash-flow {
+  animation: dashFlow 24s linear infinite;
+}
+
+/* ============================================================== */
+/* SCROLL REVEAL (Animation: Fade + Rise once)                    */
+/* ============================================================== */
+
+.reveal-init {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ============================================================== */
+/* REDUCED MOTION SUPPORT                                         */
+/* ============================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .reveal-init {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .animate-hero-1,
+  .animate-hero-2,
+  .animate-hero-3,
+  .animate-hero-4,
+  .animate-hero-5,
+  .animate-float-slow,
+  .animate-float-reverse,
+  .animate-progress-fill,
+  .animate-pulse-subtle,
+  .animate-cursor,
+  .animate-dash-flow {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .btn-primary:hover,
+  .btn-secondary:hover,
+  .btn-secondary-dark:hover,
+  .nav-btn-primary:hover,
+  .card-hover:hover,
+  .card-hover:active,
+  .card-media-scale,
+  .card-arrow-nudge {
+    transform: none !important;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001s !important;
+  }
+}
+

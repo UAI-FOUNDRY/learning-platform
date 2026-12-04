@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 
@@ -90,8 +89,8 @@ export default function AppRoutes() {
         <Route path="/verify-email" element={<VerifyEmail />} />
       </Route>
 
-      {/* Learner Routes - Requires authenticated session */}
-      <Route element={<ProtectedRoute />}>
+      {/* Learner Routes - Requires learner role */}
+      <Route element={<RoleRoute allowedRoles={['learner']} />}>
         <Route path="/learner" element={<LearnerLayout />}>
           <Route
             index
@@ -111,10 +110,10 @@ export default function AppRoutes() {
         </Route>
       </Route>
 
-      {/* Instructor Routes - Instructor and Super Admin roles */}
+      {/* Instructor / Professor Routes - Requires instructor/professor role */}
       <Route
         element={
-          <RoleRoute allowedRoles={['instructor', 'super_admin']} />
+          <RoleRoute allowedRoles={['instructor', 'professor']} />
         }
       >
         <Route path="/instructor" element={<InstructorLayout />}>
@@ -145,8 +144,8 @@ export default function AppRoutes() {
         </Route>
       </Route>
 
-      {/* Admin Routes - Requires super_admin role */}
-      <Route element={<RoleRoute allowedRoles={['super_admin']} />}>
+      {/* Admin / Super Admin Routes */}
+      <Route element={<RoleRoute allowedRoles={['super_admin', 'admin']} />}>
         <Route path="/admin" element={<AdminLayout />}>
           <Route
             index

@@ -6,13 +6,15 @@ export default function CourseCard({ course }) {
 
   if (!course) return null;
 
-  const categoryName = typeof course.category === 'object'
-    ? course.category?.name
-    : course.category || 'General';
+  const categoryName =
+    (course.category && typeof course.category === 'object'
+      ? course.category.name
+      : course.category) || 'General';
 
-  const instructorName = typeof course.instructor === 'object'
-    ? course.instructor?.full_name
-    : course.instructor;
+  const instructorName =
+    (course.instructor && typeof course.instructor === 'object'
+      ? course.instructor.full_name
+      : course.instructor) || '';
 
   const levelText = course.level
     ? course.level.charAt(0).toUpperCase() + course.level.slice(1).replace('_', ' ')
@@ -35,7 +37,10 @@ export default function CourseCard({ course }) {
   const thumbnailSrc = getThumbnailSrc();
 
   return (
-    <article className="group relative h-full flex flex-col rounded-2xl overflow-hidden bg-mocha-surface border border-cosmic/70 shadow-warm-sm hover:shadow-warm-md hover:-translate-y-1 transition-all duration-300 focus-within:ring-2 focus-within:ring-burgundy focus-within:ring-offset-2">
+    <article
+      className="group relative h-full flex flex-col rounded-2xl overflow-hidden bg-mocha-surface border border-cosmic/70 shadow-warm-sm hover:shadow-warm-md hover:-translate-y-1 transition-all duration-300 focus-within:ring-2 focus-within:ring-burgundy focus-within:ring-offset-2"
+      data-testid={`course-card-${course.id}`}
+    >
       {/* Deep Burgundy Top Accent Band */}
       <div className="h-1.5 w-full bg-burgundy group-hover:h-2 transition-all duration-200 shrink-0" />
 

@@ -17,9 +17,12 @@ def _pct(part: float, whole: float) -> float:
 
 
 def _window(days: int):
-    end = date.today()
+    # Use UTC because the application's database timestamp defaults use UTC.
+    end = datetime.utcnow().date()
     start = end - timedelta(days=days - 1)
-    return start, end, datetime(start.year, start.month, start.day)
+    start_dt = datetime(start.year, start.month, start.day)
+
+    return start, end, start_dt
 
 
 def _daily(db: Session, column, start_dt: datetime, *filters) -> Dict[str, int]:

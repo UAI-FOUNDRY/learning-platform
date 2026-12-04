@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from typing import Optional, List
 from urllib.parse import urlparse
@@ -183,10 +184,6 @@ class SubmissionDetailResponse(SubmissionResponse):
     user_name: Optional[str] = None
     user_email: Optional[str] = None
 
-
-# ---------------------------------------------------------
-# Assignment Detail Response Schemas
-# ---------------------------------------------------------
 
 class AssignmentDetailResponse(AssignmentResponse):
     submissions: List[SubmissionResponse] = []

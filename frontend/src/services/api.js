@@ -1,5 +1,5 @@
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
 
 export async function apiClient(endpoint, { body, params, ...customConfig } = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -40,7 +40,17 @@ export async function apiClient(endpoint, { body, params, ...customConfig } = {}
     }
   }
 
-  const response = await fetch(url, config);
+  let response;
+  try {
+    response = await fetch(url, config);
+  } catch (networkErr) {
+    const error = new Error(
+      `Unable to reach the backend server (${BASE_URL}). Please ensure the FastAPI backend is running.`
+    );
+    error.isNetworkError = true;
+    error.cause = networkErr;
+    throw error;
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));

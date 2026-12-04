@@ -6,7 +6,7 @@ import { Reveal } from '../../hooks/useReveal';
 import CourseCard from '../course/CourseCard';
 
 export default function CourseSearchSection() {
-  const { courses, loading, error } = useCourses();
+  const { courses, loading, error, refetch } = useCourses();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
@@ -18,7 +18,7 @@ export default function CourseSearchSection() {
     if (!courses || courses.length === 0) return ['All'];
     const cats = new Set();
     courses.forEach((c) => {
-      const name = typeof c.category === 'object' ? c.category?.name : c.category;
+      const name = c.category && typeof c.category === 'object' ? c.category.name : c.category;
       if (name) cats.add(name);
     });
     return ['All', ...Array.from(cats)];
@@ -28,8 +28,8 @@ export default function CourseSearchSection() {
   const filteredCourses = useMemo(() => {
     if (!courses) return [];
     return courses.filter((course) => {
-      const catName = typeof course.category === 'object' ? course.category?.name : course.category || '';
-      const instructorName = typeof course.instructor === 'object' ? course.instructor?.full_name : course.instructor || '';
+      const catName = (course.category && typeof course.category === 'object' ? course.category.name : course.category) || '';
+      const instructorName = (course.instructor && typeof course.instructor === 'object' ? course.instructor.full_name : course.instructor) || '';
 
       const matchesCat = selectedCategory === 'All' || catName === selectedCategory;
 
@@ -134,11 +134,10 @@ export default function CourseSearchSection() {
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => setSelectedCategory(category)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burgundy active:scale-95 ${
-                      isSelected
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-200 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burgundy active:scale-95 ${isSelected
                         ? 'bg-burgundy text-white border-burgundy shadow-warm-sm'
                         : 'bg-mocha-surface text-brown-soft border-cosmic hover:border-burgundy hover:text-burgundy'
-                    }`}
+                      }`}
                   >
                     {category}
                   </button>
@@ -158,15 +157,24 @@ export default function CourseSearchSection() {
 
         {/* Error State */}
         {!loading && error && (
-          <div className="mt-8 p-6 rounded-xl bg-mocha-surface border border-cosmic text-center max-w-md mx-auto shadow-warm-sm">
+          <div className="mt-8 p-6 rounded-xl bg-mocha-surface border border-[#E8A08A] text-center max-w-md mx-auto shadow-warm-sm" role="alert">
             <p className="text-sm text-burgundy font-medium">Unable to load courses from the server.</p>
-            <p className="text-xs text-brown-soft mt-1">Please try again or browse our full catalog.</p>
-            <Link
-              to="/courses"
-              className="mt-4 inline-block text-xs font-semibold text-burgundy hover:underline"
-            >
-              Go to Courses Catalog &rarr;
-            </Link>
+            <p className="text-xs text-brown-soft mt-1">{error}</p>
+            <div className="mt-4 flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={refetch}
+                className="px-4 py-1.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover transition-colors cursor-pointer"
+              >
+                Retry
+              </button>
+              <Link
+                to="/courses"
+                className="text-xs font-semibold text-burgundy hover:underline"
+              >
+                Go to Courses Catalog &rarr;
+              </Link>
+            </div>
           </div>
         )}
 

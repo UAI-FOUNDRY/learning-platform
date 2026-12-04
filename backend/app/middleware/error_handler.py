@@ -3,7 +3,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError, HTTPException
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, OperationalError
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,15 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError) -
     Catches database exceptions and returns a safe response without leaking internal SQL.
     """
     logger.error(f"Database error on path {request.url.path}: {exc}", exc_info=True)
+    if isinstance(exc, OperationalError):
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": "Database is unavailable. Please ensure PostgreSQL or Supabase is running and configured.",
+                "message": "Database is unavailable. Please ensure PostgreSQL or Supabase is running and configured.",
+                "error_type": "database_unavailable"
+            }
+        )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={

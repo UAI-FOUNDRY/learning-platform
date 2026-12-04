@@ -13,7 +13,7 @@
  * 3. Does NOT store passwords, bypass production authorization, or alter backend APIs.
  */
 
-export const DEV_ADMIN_PREVIEW_ENABLED = true;
+export const DEV_ADMIN_PREVIEW_ENABLED = false;
 
 export const DEV_PREVIEW_SUPER_ADMIN_USER = {
   id: 'dev-preview-super-admin',
@@ -26,17 +26,14 @@ export const DEV_PREVIEW_SUPER_ADMIN_USER = {
 
 /**
  * Returns true only when running in local development mode (import.meta.env.DEV)
- * and the feature has not been explicitly disabled.
+ * and the feature has been explicitly enabled via VITE_ENABLE_DEV_ADMIN_PREVIEW === 'true'.
  */
 export function isDevPreviewAllowed() {
   if (!import.meta.env.DEV) {
     return false;
   }
-  if (!DEV_ADMIN_PREVIEW_ENABLED) {
-    return false;
+  if (DEV_ADMIN_PREVIEW_ENABLED || import.meta.env.VITE_ENABLE_DEV_ADMIN_PREVIEW === 'true') {
+    return true;
   }
-  if (import.meta.env.VITE_ENABLE_DEV_ADMIN_PREVIEW === 'false') {
-    return false;
-  }
-  return true;
+  return false;
 }

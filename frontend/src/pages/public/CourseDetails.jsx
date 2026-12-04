@@ -78,7 +78,7 @@ export default function CourseDetails() {
         }
       } catch (err) {
         if (isMounted) {
-          setError('Unable to load course details from data provider.');
+          setError(err.message || 'Unable to load course details from the server.');
         }
       } finally {
         if (isMounted) {
@@ -92,9 +92,13 @@ export default function CourseDetails() {
     // Subscribe to session review updates in real time
     const unsubscribe = subscribeToReviewUpdates(async () => {
       if (isMounted && id) {
-        const updated = await courseService.getCourseById(id);
-        if (isMounted) {
-          setCourse(updated);
+        try {
+          const updated = await courseService.getCourseById(id);
+          if (isMounted) {
+            setCourse(updated);
+          }
+        } catch {
+          // Keep existing course view if refresh fails
         }
       }
     });
@@ -135,9 +139,11 @@ export default function CourseDetails() {
 
           <div className="bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl p-8 sm:p-12 shadow-xs">
             <EmptyState
-              title="Course Not Found"
+              title={error ? 'Unable to Load Course' : 'Course Not Found'}
               description={
-                id
+                error
+                  ? error
+                  : id
                   ? `No course matching identifier "${id}" could be located in the platform catalog or review queue.`
                   : 'No course identifier was provided in the request URL.'
               }
@@ -164,16 +170,23 @@ export default function CourseDetails() {
     );
   }
 
-  const formattedDate = course.createdAt
-    ? new Date(course.createdAt).toLocaleDateString(undefined, {
+  const categoryName =
+    (course.category && typeof course.category === 'object' ? course.category.name : course.category) || 'General';
+  const instructorName =
+    (course.instructor && typeof course.instructor === 'object' ? course.instructor.full_name : course.instructor) || '';
+
+  const rawDate = course.createdAt || course.created_at;
+  const formattedDate = rawDate
+    ? new Date(rawDate).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
         year: 'numeric'
       })
     : 'Recent';
 
-  const isPublished = course.status === 'Published';
-  const isPending = course.status === 'Pending Review';
+  const normalizedStatus = String(course.status || '').toLowerCase().replace(/_/g, ' ');
+  const isPublished = normalizedStatus === 'published';
+  const isPending = normalizedStatus === 'pending review' || normalizedStatus === 'pending';
 
   return (
     <div>
@@ -217,7 +230,7 @@ export default function CourseDetails() {
                       Discipline
                     </span>
                     <span className="font-semibold text-[#211E1A] mt-1 block text-[13px]">
-                      {course.category || 'General'}
+                      {categoryName}
                     </span>
                   </div>
 
@@ -262,7 +275,7 @@ export default function CourseDetails() {
                     </h2>
                     <p className="text-xs text-[#514940] mt-0.5">
                       {course.modulesCount > 0
-                        ? `${course.modulesCount} registered learning units by ${course.instructor}`
+                        ? `${course.modulesCount} registered learning units${instructorName ? ` by ${instructorName}` : ''}`
                         : 'Curriculum breakdown awaiting instructor module registration'}
                     </p>
                   </div>
@@ -281,7 +294,7 @@ export default function CourseDetails() {
                             {idx + 1}
                           </span>
                           <span className="font-medium text-[#211E1A]">
-                            Module {idx + 1}: {course.category} Learning Unit {idx + 1}
+                            Module {idx + 1}: {categoryName} Learning Unit {idx + 1}
                           </span>
                         </div>
                         <span className="text-[11px] text-[#71675D] font-mono shrink-0">
@@ -315,17 +328,17 @@ export default function CourseDetails() {
                 </h2>
                 <div className="flex items-start gap-4">
                   <div className="w-12 h-12 rounded-full bg-[#EAE3DA] border border-[#B6AA9A] flex items-center justify-center font-bold text-lg text-[#211E1A] shrink-0">
-                    {course.instructor ? course.instructor.charAt(0) : 'I'}
+                    {instructorName ? instructorName.charAt(0) : 'I'}
                   </div>
                   <div>
                     <h3 className="font-semibold text-[15px] text-[#211E1A]">
-                      {course.instructor || 'Unassigned Faculty'}
+                      {instructorName || 'Unassigned Faculty'}
                     </h3>
                     <p className="text-xs text-[#71675D] mt-0.5 font-mono">
                       Instructor ID: {course.instructor_id || 'inst-accredited'}
                     </p>
                     <p className="text-xs text-[#514940] mt-2 leading-relaxed">
-                      Accredited educator providing specialized curriculum tracks in {course.category}. Instructors maintain curriculum materials, answer student discussions, and evaluate module assessments.
+                      Accredited educator providing specialized curriculum tracks in {categoryName}. Instructors maintain curriculum materials, answer student discussions, and evaluate module assessments.
                     </p>
                   </div>
                 </div>
@@ -357,7 +370,7 @@ export default function CourseDetails() {
                   </div>
                   <div className="flex items-center justify-between">
                     <dt className="text-[#514940]">Category:</dt>
-                    <dd className="font-medium text-[#211E1A]">{course.category || 'General'}</dd>
+                    <dd className="font-medium text-[#211E1A]">{categoryName}</dd>
                   </div>
                   <div className="flex items-center justify-between">
                     <dt className="text-[#514940]">Modules:</dt>

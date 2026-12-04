@@ -4,7 +4,7 @@ import CourseGrid from '../../components/course/CourseGrid';
 import { useCourses } from '../../hooks/useCourses';
 
 export default function CourseCatalog() {
-  const { courses, loading, error } = useCourses();
+  const { courses, loading, error, refetch } = useCourses();
 
   // Discovery toolbar states
   const [searchTerm, setSearchTerm] = useState('');
@@ -17,7 +17,7 @@ export default function CourseCatalog() {
     if (!courses || courses.length === 0) return [];
     const set = new Set();
     courses.forEach((c) => {
-      const name = typeof c.category === 'object' ? c.category?.name : c.category;
+      const name = c.category && typeof c.category === 'object' ? c.category.name : c.category;
       if (name) set.add(name);
     });
     return Array.from(set).sort();
@@ -29,8 +29,8 @@ export default function CourseCatalog() {
 
     // 1. Filter
     const filtered = courses.filter((course) => {
-      const catName = typeof course.category === 'object' ? course.category?.name : course.category || '';
-      const instructorName = typeof course.instructor === 'object' ? course.instructor?.full_name : course.instructor || '';
+      const catName = (course.category && typeof course.category === 'object' ? course.category.name : course.category) || '';
+      const instructorName = (course.instructor && typeof course.instructor === 'object' ? course.instructor.full_name : course.instructor) || '';
       const level = course.level || '';
 
       // Category matching
@@ -245,33 +245,66 @@ export default function CourseCatalog() {
       )}
 
       {/* ============================================================== */}
+      {/* ERROR STATE                                                    */}
+      {/* ============================================================== */}
+      {!loading && error && (
+        <div
+          className="p-8 sm:p-12 rounded-2xl bg-mocha-surface border border-[#E8A08A] text-center max-w-lg mx-auto shadow-warm-sm"
+          role="alert"
+        >
+          <div className="w-12 h-12 rounded-xl bg-[#FFF0F0] border border-[#E8A08A] text-burgundy flex items-center justify-center mx-auto mb-3 shadow-xs">
+            <svg className="w-6 h-6 stroke-[1.8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+          </div>
+          <h3 className="font-serif font-bold text-burgundy text-lg">Unable to load courses</h3>
+          <p className="text-xs sm:text-sm text-brown-soft mt-1.5 leading-relaxed">
+            {error}
+          </p>
+          <button
+            type="button"
+            onClick={refetch}
+            className="mt-5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover active:scale-95 transition-all shadow-warm-sm cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {/* ============================================================== */}
       {/* EMPTY RESULTS STATE                                            */}
       {/* ============================================================== */}
-      {!loading && filteredAndSortedCourses.length === 0 && (
+      {!loading && !error && filteredAndSortedCourses.length === 0 && (
         <div className="p-8 sm:p-12 rounded-2xl bg-mocha-surface border border-cosmic/70 text-center max-w-md mx-auto shadow-warm-sm">
           <div className="w-12 h-12 rounded-xl bg-mocha border border-cosmic text-burgundy flex items-center justify-center mx-auto mb-3 shadow-xs">
             <svg className="w-6 h-6 stroke-[1.8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
-          <h3 className="font-serif font-bold text-burgundy text-lg">No matching courses found</h3>
+          <h3 className="font-serif font-bold text-burgundy text-lg">
+            {courses.length === 0 ? 'No courses published yet' : 'No matching courses found'}
+          </h3>
           <p className="text-xs sm:text-sm text-brown-soft mt-1.5 leading-relaxed">
-            We couldn't find any courses matching your current search or filters. Try adjusting your criteria or reset your filters.
+            {courses.length === 0
+              ? 'There are currently no published courses in the catalog. Please check back soon.'
+              : "We couldn't find any courses matching your current search or filters. Try adjusting your criteria or reset your filters."}
           </p>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="mt-5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover active:scale-95 transition-all shadow-warm-sm cursor-pointer"
-          >
-            Reset All Filters
-          </button>
+          {isFiltered && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="mt-5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover active:scale-95 transition-all shadow-warm-sm cursor-pointer"
+            >
+              Reset All Filters
+            </button>
+          )}
         </div>
       )}
 
       {/* ============================================================== */}
       {/* COURSE GRID (Responsive 3-column layout on desktop)            */}
       {/* ============================================================== */}
-      {!loading && filteredAndSortedCourses.length > 0 && (
+      {!loading && !error && filteredAndSortedCourses.length > 0 && (
         <CourseGrid courses={filteredAndSortedCourses} />
       )}
     </PageContainer>

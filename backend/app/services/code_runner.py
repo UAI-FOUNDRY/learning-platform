@@ -8,7 +8,10 @@ Tests replace `code_runner.backend` with a stub.
 import base64
 import logging
 import os
-import resource
+import sys
+
+if sys.platform != "win32":
+    import resource
 import shutil
 import subprocess
 import sys
@@ -133,10 +136,20 @@ class LocalRunner:
         limit_bytes = max(int(memory_limit_mb), 64) * 1024 * 1024 * (4 if language == "javascript" else 1)
 
         def limits():
-            resource.setrlimit(resource.RLIMIT_CPU, (max(time_limit_ms // 1000, 1) + 1,) * 2)
-            if language == "python":
-                resource.setrlimit(resource.RLIMIT_AS, (limit_bytes, limit_bytes))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
+            if sys.platform != "win32":
+                resource.setrlimit(
+                    resource.RLIMIT_CPU,
+                    (max(time_limit_ms // 1000, 1) + 1,) * 2,
+                )
+                if language == "python":
+                    resource.setrlimit(
+                        resource.RLIMIT_AS,
+                        (limit_bytes, limit_bytes),
+                    )
+                resource.setrlimit(
+                    resource.RLIMIT_FSIZE,
+                    (1024 * 1024, 1024 * 1024),
+                )
 
         with tempfile.TemporaryDirectory() as workdir:
             path = os.path.join(workdir, "main" + ext)
@@ -145,8 +158,8 @@ class LocalRunner:
             started = time.monotonic()
             try:
                 proc = subprocess.run(command + [path], input=stdin or "", capture_output=True, text=True, cwd=workdir,
-                                      timeout=max(time_limit_ms, 100) / 1000.0, env={"PATH": "/usr/bin:/bin"},
-                                      preexec_fn=limits)
+                                      timeout=max(time_limit_ms, 100) / 1000.0, env={**os.environ, "PATH": os.environ.get("PATH", "")},
+                                      preexec_fn=limits if sys.platform != "win32" else None)
             except subprocess.TimeoutExpired:
                 return RunResult(TIME_LIMIT, stderr="Time limit exceeded",
                                  time_ms=int((time.monotonic() - started) * 1000))

@@ -18,8 +18,12 @@ export default function CourseHeader({
   enrolledCount,
   status
 }) {
-  const isPublished = status === 'Published';
-  const hasMetadata = category || level || instructor || modulesCount || enrolledCount || rating;
+  const categoryName =
+    (category && typeof category === 'object' ? category.name : category) || '';
+  const instructorName =
+    (instructor && typeof instructor === 'object' ? instructor.full_name : instructor) || '';
+  const isPublished = String(status || '').toLowerCase() === 'published';
+  const hasMetadata = categoryName || level || instructorName || modulesCount || enrolledCount || rating;
 
   return (
     <div className="bg-[#C8BBAA] border-b border-[#B6AA9A] text-[#211E1A] py-10 px-4 sm:px-6">
@@ -33,10 +37,10 @@ export default function CourseHeader({
             >
               Course Catalog
             </Link>
-            {category && (
+            {categoryName && (
               <>
                 <span>/</span>
-                <span className="text-[#211E1A] font-semibold">{category}</span>
+                <span className="text-[#211E1A] font-semibold">{categoryName}</span>
               </>
             )}
           </div>
@@ -45,9 +49,9 @@ export default function CourseHeader({
         {/* Badges Bar */}
         {hasMetadata && (
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            {category && (
+            {categoryName && (
               <span className="px-2.5 py-0.5 rounded text-[11px] font-semibold bg-[#EAE3DA] text-[#514940] border border-[#B6AA9A]">
-                {category}
+                {categoryName}
               </span>
             )}
             {level && (
@@ -84,13 +88,13 @@ export default function CourseHeader({
         {hasMetadata && (
           <div className="mt-6 pt-5 border-t border-[#B6AA9A] flex flex-wrap items-center gap-y-2 gap-x-5 text-xs sm:text-sm text-[#514940]">
             {/* Instructor */}
-            {instructor && (
+            {instructorName && (
               <div className="flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full bg-[#EAE3DA] border border-[#B6AA9A] flex items-center justify-center font-bold text-[11px] text-[#211E1A]">
-                  {instructor.charAt(0)}
+                  {instructorName.charAt(0)}
                 </span>
                 <span>
-                  Instructor: <strong className="font-semibold text-[#211E1A]">{instructor}</strong>
+                  Instructor: <strong className="font-semibold text-[#211E1A]">{instructorName}</strong>
                 </span>
               </div>
             )}

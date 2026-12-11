@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
@@ -11,7 +12,10 @@ export default function RoleRoute({ allowedRoles = [], children }) {
 
   if (isAuthLoading && !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FFFAF2]" data-testid="auth-loading-spinner">
+      <div
+        className="min-h-screen flex items-center justify-center bg-[#FFFAF2]"
+        data-testid="auth-loading-spinner"
+      >
         <div className="w-8 h-8 border-4 border-[#722F37] border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -21,20 +25,23 @@ export default function RoleRoute({ allowedRoles = [], children }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  const roleNormalizer = normalizeRole || ((r) => (r || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
-  const userRole = roleNormalizer(user?.role);
-  const normalizedAllowed = allowedRoles.map(r => roleNormalizer(r));
+  const roleNormalizer =
+    normalizeRole ||
+    ((role) =>
+      (role || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
 
+  const userRole = roleNormalizer(user?.role);
+  const normalizedAllowed = allowedRoles.map((role) =>
+    roleNormalizer(role)
+  );
+
+  // Find the dashboard authorized for the current user's role.
+  const userDashboard = getDashboardRoute(userRole);
+
+  // Prevent users from accessing routes belonging to other roles.
   if (!normalizedAllowed.includes(userRole)) {
-    // If an authenticated user attempts to access another role's dashboard,
-    // redirect them to their own authorized dashboard.
-    const userDashboard = getDashboardRoute(userRole);
-    if (userDashboard) {
-      return <Navigate to={userDashboard} replace />;
-    }
-    return <Navigate to="/" replace />;
+    return <Navigate to={userDashboard || '/'} replace />;
   }
 
   return children ? children : <Outlet />;
 }
-

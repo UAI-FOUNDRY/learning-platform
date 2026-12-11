@@ -5,7 +5,6 @@ import Loader from '../../components/common/Loader';
 import EmptyState from '../../components/common/EmptyState';
 import { useDebounce } from '../../hooks/useDebounce';
 import { courseService } from '../../services/courseService';
-import { mockCourses } from '../../data/mockCourses';
 import {
   getStoredReviews,
   clearStoredReviews,
@@ -13,6 +12,96 @@ import {
   applyCourseReviews,
   subscribeToReviewUpdates
 } from '../../utils/courseReviews';
+
+/**
+ * Normalize backend course data.
+ *
+ * The backend may return category and instructor as objects.
+ * This converts them into strings so React can display them safely.
+ */
+const STATUS_LABELS = {
+  draft: 'Draft',
+  pending: 'Pending Review',
+  pending_review: 'Pending Review',
+  published: 'Published',
+  active: 'Active',
+  changes_requested: 'Changes Requested',
+  rejected: 'Rejected',
+  archived: 'Archived'
+};
+
+function getDisplayName(value, fields) {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (!value || typeof value !== 'object') {
+    return '';
+  }
+
+  for (const field of fields) {
+    if (
+      typeof value[field] === 'string' &&
+      value[field].trim()
+    ) {
+      return value[field];
+    }
+  }
+
+  return '';
+}
+
+function normalizeAdminCourse(course) {
+  if (!course || typeof course !== 'object') {
+    return null;
+  }
+
+  const rawStatus = String(course.status || 'draft')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+
+  return {
+    ...course,
+    id: course.id,
+    title: course.title || 'Untitled Course',
+
+    category: getDisplayName(course.category, [
+      'name',
+      'title'
+    ]),
+
+    instructor: getDisplayName(course.instructor, [
+      'full_name',
+      'name',
+      'username'
+    ]),
+
+    status: STATUS_LABELS[rawStatus] || rawStatus,
+
+    createdAt: course.createdAt || course.created_at || null,
+
+    enrolledCount:
+      course.enrolledCount ??
+      course.enrolled_count ??
+      0,
+
+    modulesCount:
+      course.modulesCount ??
+      course.modules_count ??
+      0
+  };
+}
+
+function normalizeAdminCourses(courses) {
+  if (!Array.isArray(courses)) {
+    return [];
+  }
+
+  return courses
+    .map(normalizeAdminCourse)
+    .filter(Boolean);
+}
 
 /**
  * StatusBadge
@@ -61,10 +150,10 @@ function StatusBadge({ status }) {
 }
 
 export default function Courses() {
-  const [rawCourses, setRawCourses] = useState(mockCourses);
+  const [rawCourses, setRawCourses] = useState([]);
   const [sessionReviews, setSessionReviews] = useState(getStoredReviews);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSampleData, setIsSampleData] = useState(true);
+  const [isSampleData, setIsSampleData] = useState(false);
   const [statusNotice, setStatusNotice] = useState(null);
 
   // Subscribe to live review updates across tabs and navigation
@@ -84,28 +173,26 @@ export default function Courses() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
 
-  // Fetch courses with API fallback to mock data
+  // Fetch courses from the real backend
   useEffect(() => {
     let isMounted = true;
 
     async function loadCourses() {
       setIsLoading(true);
+
       try {
         const data = await courseService.getCourses();
+
         if (isMounted) {
-          if (Array.isArray(data) && data.length > 0) {
-            setRawCourses(data);
-            setIsSampleData(false);
-          } else {
-            setRawCourses(mockCourses);
-            setIsSampleData(true);
-          }
+          setRawCourses(normalizeAdminCourses(data));
+          setIsSampleData(false);
         }
-      } catch {
-        // Fallback gracefully to mock data when backend endpoint is in development
+      } catch (error) {
+        console.error('Failed to load admin courses:', error);
+
         if (isMounted) {
-          setRawCourses(mockCourses);
-          setIsSampleData(true);
+          setRawCourses([]);
+          setIsSampleData(false);
         }
       } finally {
         if (isMounted) {
@@ -139,9 +226,13 @@ export default function Courses() {
   // Derived unique categories from current course dataset
   const availableCategories = useMemo(() => {
     const set = new Set();
+
     courses.forEach(c => {
-      if (c.category) set.add(c.category);
+      if (c.category) {
+        set.add(c.category);
+      }
     });
+
     return Array.from(set).sort();
   }, [courses]);
 
@@ -150,10 +241,22 @@ export default function Courses() {
     const total = courses.length;
     const published = courses.filter(c => c.status === 'Published').length;
     const pending = courses.filter(c => c.status === 'Pending Review').length;
-    const drafts = courses.filter(c => c.status === 'Draft' || c.status === 'Archived').length;
-    const changesRequested = courses.filter(c => c.status === 'Changes Requested').length;
+    const drafts = courses.filter(c =>
+      c.status === 'Draft' || c.status === 'Archived'
+    ).length;
+    const changesRequested = courses.filter(c =>
+      c.status === 'Changes Requested'
+    ).length;
     const rejected = courses.filter(c => c.status === 'Rejected').length;
-    return { total, published, pending, drafts, changesRequested, rejected };
+
+    return {
+      total,
+      published,
+      pending,
+      drafts,
+      changesRequested,
+      rejected
+    };
   }, [courses]);
 
   // Filter and sort pipeline
@@ -163,6 +266,7 @@ export default function Courses() {
     // Search filter: matching course title or instructor
     if (debouncedSearch.trim()) {
       const q = debouncedSearch.toLowerCase().trim();
+
       result = result.filter(c =>
         (c.title || '').toLowerCase().includes(q) ||
         (c.instructor || '').toLowerCase().includes(q)
@@ -184,16 +288,28 @@ export default function Courses() {
       switch (sortBy) {
         case 'title-asc':
           return (a.title || '').localeCompare(b.title || '');
+
         case 'title-desc':
           return (b.title || '').localeCompare(a.title || '');
+
         case 'date-desc':
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+          return (
+            new Date(b.createdAt || 0).getTime() -
+            new Date(a.createdAt || 0).getTime()
+          );
+
         case 'date-asc':
-          return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+          return (
+            new Date(a.createdAt || 0).getTime() -
+            new Date(b.createdAt || 0).getTime()
+          );
+
         case 'enrolled-desc':
           return (b.enrolledCount || 0) - (a.enrolledCount || 0);
+
         case 'enrolled-asc':
           return (a.enrolledCount || 0) - (b.enrolledCount || 0);
+
         default:
           return 0;
       }
@@ -207,11 +323,17 @@ export default function Courses() {
   const totalPages = Math.max(1, Math.ceil(totalFilteredItems / pageSize));
   const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages));
   const startIndex = (safeCurrentPage - 1) * pageSize;
-  const paginatedCourses = filteredAndSortedCourses.slice(startIndex, startIndex + pageSize);
+
+  const paginatedCourses = filteredAndSortedCourses.slice(
+    startIndex,
+    startIndex + pageSize
+  );
 
   // Local administrative action: toggle course archive/publish state
   const handleToggleArchiveCourse = (courseId, currentStatus) => {
-    const newStatus = currentStatus === 'Archived' ? 'Published' : 'Archived';
+    const newStatus =
+      currentStatus === 'Archived' ? 'Published' : 'Archived';
+
     if (sessionReviews[courseId]) {
       saveStoredReview(courseId, {
         ...sessionReviews[courseId],
@@ -220,11 +342,18 @@ export default function Courses() {
       });
     } else {
       setRawCourses(prev =>
-        prev.map(c => (c.id === courseId ? { ...c, status: newStatus } : c))
+        prev.map(c =>
+          c.id === courseId
+            ? { ...c, status: newStatus }
+            : c
+        )
       );
     }
 
-    setStatusNotice(`Course status updated to "${newStatus}" locally in development session.`);
+    setStatusNotice(
+      `Course status updated to "${newStatus}" locally in development session.`
+    );
+
     setTimeout(() => {
       setStatusNotice(null);
     }, 4500);
@@ -239,7 +368,10 @@ export default function Courses() {
     setStatusFilter('ALL');
     setCategoryFilter('ALL');
     setSortBy('date-desc');
-    if (currentPage !== 1) setCurrentPage(1);
+
+    if (currentPage !== 1) {
+      setCurrentPage(1);
+    }
   };
 
   return (
@@ -251,6 +383,7 @@ export default function Courses() {
             <h1 className="text-[26px] sm:text-[30px] font-bold tracking-tight text-[#211E1A] font-sans leading-tight">
               Course Management
             </h1>
+
             <p className="mt-1.5 text-[14px] leading-relaxed text-[#514940]">
               Centralized catalog oversight, publication states, review queues, and course administration.
             </p>
@@ -258,18 +391,17 @@ export default function Courses() {
 
           {/* Header Action Buttons */}
           <div className="flex flex-wrap items-center gap-3">
-            {/* Link to existing Review Approvals queue */}
             <Link
               to="/admin/approvals"
               className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-semibold rounded-lg bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A] hover:bg-[#D6D0C8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
             >
               <span>Approvals Queue</span>
+
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                 {summaryMetrics.pending}
               </span>
             </Link>
 
-            {/* Link to existing course creation flow */}
             <Link
               to="/instructor/courses/new"
               className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-semibold rounded-lg bg-[#D92D2D] text-white hover:bg-[#B91C1C] shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
@@ -278,6 +410,7 @@ export default function Courses() {
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
               </svg>
+
               <span>Create Course</span>
             </Link>
           </div>
@@ -290,8 +423,10 @@ export default function Courses() {
               <span className="shrink-0 font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-[#D92D2D] text-white">
                 Dev Mode
               </span>
+
               <span>
                 <strong>Sample Course Data Active:</strong> Backend catalog API is currently in development. Course records and statuses are representative development snapshots.
+
                 {reviewedCount > 0 && (
                   <span className="block sm:inline sm:ml-2 text-emerald-950 font-medium">
                     ({reviewedCount} reviewed in this session)
@@ -306,6 +441,7 @@ export default function Courses() {
                   {statusNotice}
                 </span>
               )}
+
               {reviewedCount > 0 && (
                 <button
                   type="button"
@@ -336,9 +472,11 @@ export default function Courses() {
             <span className="text-[12px] sm:text-[13px] font-semibold text-[#514940] block">
               Total Courses
             </span>
+
             <span className="text-[26px] sm:text-[30px] font-bold text-[#211E1A] mt-1 block leading-none font-sans">
               {summaryMetrics.total}
             </span>
+
             <span className="text-[11px] text-[#71675D] mt-1.5 block">
               Full registered catalog
             </span>
@@ -356,9 +494,11 @@ export default function Courses() {
             <span className="text-[12px] sm:text-[13px] font-semibold text-[#514940] block">
               Published
             </span>
+
             <span className="text-[26px] sm:text-[30px] font-bold text-emerald-900 mt-1 block leading-none font-sans">
               {summaryMetrics.published}
             </span>
+
             <span className="text-[11px] text-[#71675D] mt-1.5 block">
               Live for student enrollment
             </span>
@@ -376,9 +516,11 @@ export default function Courses() {
             <span className="text-[12px] sm:text-[13px] font-semibold text-[#514940] block">
               Pending Review
             </span>
+
             <span className="text-[26px] sm:text-[30px] font-bold text-amber-900 mt-1 block leading-none font-sans">
               {summaryMetrics.pending}
             </span>
+
             <span className="text-[11px] text-[#71675D] mt-1.5 block">
               Awaiting admin decision
             </span>
@@ -386,7 +528,11 @@ export default function Courses() {
 
           <button
             type="button"
-            onClick={() => setStatusFilter(statusFilter === 'Draft' ? 'Archived' : 'Draft')}
+            onClick={() =>
+              setStatusFilter(
+                statusFilter === 'Draft' ? 'Archived' : 'Draft'
+              )
+            }
             className={`p-4 sm:p-5 rounded-xl border text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] ${
               statusFilter === 'Draft' || statusFilter === 'Archived'
                 ? 'bg-[#C8BBAA] border-[#D92D2D] shadow-xs'
@@ -396,9 +542,11 @@ export default function Courses() {
             <span className="text-[12px] sm:text-[13px] font-semibold text-[#514940] block">
               Draft / Archived
             </span>
+
             <span className="text-[26px] sm:text-[30px] font-bold text-[#514940] mt-1 block leading-none font-sans">
               {summaryMetrics.drafts}
             </span>
+
             <span className="text-[11px] text-[#71675D] mt-1.5 block">
               In progress or retired
             </span>
@@ -415,23 +563,31 @@ export default function Courses() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
               </span>
+
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => {
                   setSearchQuery(e.target.value);
-                  if (currentPage !== 1) setCurrentPage(1);
+
+                  if (currentPage !== 1) {
+                    setCurrentPage(1);
+                  }
                 }}
                 placeholder="Search by course title or instructor..."
                 aria-label="Search courses by title or instructor"
                 className="w-full pl-9 pr-8 py-2 text-[13px] bg-[#EAE3DA] text-[#211E1A] placeholder-[#71675D] border border-[#B6AA9A] rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] focus-visible:bg-[#F3ECE4]"
               />
+
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
-                    if (currentPage !== 1) setCurrentPage(1);
+
+                    if (currentPage !== 1) {
+                      setCurrentPage(1);
+                    }
                   }}
                   className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[#71675D] hover:text-[#211E1A]"
                   aria-label="Clear search input"
@@ -450,6 +606,7 @@ export default function Courses() {
                 <label htmlFor="course-status-filter" className="text-[#514940] font-medium shrink-0">
                   Status:
                 </label>
+
                 <select
                   id="course-status-filter"
                   value={statusFilter}
@@ -471,6 +628,7 @@ export default function Courses() {
                 <label htmlFor="course-category-filter" className="text-[#514940] font-medium shrink-0">
                   Category:
                 </label>
+
                 <select
                   id="course-category-filter"
                   value={categoryFilter}
@@ -478,6 +636,7 @@ export default function Courses() {
                   className="bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A] rounded-lg px-2.5 py-1.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
                 >
                   <option value="ALL">All Categories</option>
+
                   {availableCategories.map(cat => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -491,6 +650,7 @@ export default function Courses() {
                 <label htmlFor="course-sort-filter" className="text-[#514940] font-medium shrink-0">
                   Sort:
                 </label>
+
                 <select
                   id="course-sort-filter"
                   value={sortBy}
@@ -507,7 +667,10 @@ export default function Courses() {
               </div>
 
               {/* Clear Filters Reset Button */}
-              {(searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL' || sortBy !== 'date-desc') && (
+              {(searchQuery ||
+                statusFilter !== 'ALL' ||
+                categoryFilter !== 'ALL' ||
+                sortBy !== 'date-desc') && (
                 <button
                   type="button"
                   onClick={handleResetFilters}
@@ -525,19 +688,25 @@ export default function Courses() {
           {isLoading ? (
             <div className="py-16 flex flex-col items-center justify-center">
               <Loader size="medium" />
-              <p className="mt-3 text-sm text-[#71675D]">Loading course records...</p>
+              <p className="mt-3 text-sm text-[#71675D]">
+                Loading course records...
+              </p>
             </div>
           ) : paginatedCourses.length === 0 ? (
             <div className="py-12 px-4">
               <EmptyState
                 title="No matching courses found"
                 description={
-                  searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL'
+                  searchQuery ||
+                  statusFilter !== 'ALL' ||
+                  categoryFilter !== 'ALL'
                     ? `No course records match your current search "${searchQuery}" or selected filters.`
                     : 'No course records are currently available on the platform.'
                 }
                 action={
-                  (searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL') && (
+                  (searchQuery ||
+                    statusFilter !== 'ALL' ||
+                    categoryFilter !== 'ALL') && (
                     <button
                       type="button"
                       onClick={handleResetFilters}
@@ -552,46 +721,63 @@ export default function Courses() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
-                <caption className="sr-only">Course management records list</caption>
+                <caption className="sr-only">
+                  Course management records list
+                </caption>
+
                 <thead>
                   <tr className="border-b border-[#B6AA9A] bg-[#C1B3A0]/60 text-[#514940] uppercase tracking-wider text-[11px] font-bold">
                     <th scope="col" className="py-3 px-4 sm:px-5">
                       Course & Instructor
                     </th>
+
                     <th scope="col" className="py-3 px-3">
                       Category
                     </th>
+
                     <th scope="col" className="py-3 px-3">
                       Level
                     </th>
+
                     <th scope="col" className="py-3 px-3 text-right">
                       Enrolled
                     </th>
+
                     <th scope="col" className="py-3 px-3">
                       Date
                     </th>
+
                     <th scope="col" className="py-3 px-3 text-center">
                       Status
                     </th>
+
                     <th scope="col" className="py-3 px-4 sm:px-5 text-right">
                       Actions
                     </th>
                   </tr>
                 </thead>
+
                 <tbody className="divide-y divide-[#B6AA9A] bg-[#C8BBAA]">
                   {paginatedCourses.map(course => {
                     const formattedDate = course.createdAt
-                      ? new Date(course.createdAt).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric'
-                        })
+                      ? new Date(course.createdAt).toLocaleDateString(
+                          undefined,
+                          {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric'
+                          }
+                        )
                       : 'Recent';
 
-                    const isPending = course.status === 'Pending Review';
+                    const isPending =
+                      course.status === 'Pending Review';
 
                     return (
-                      <tr key={course.id} className="hover:bg-[#EAE3DA]/50 transition-colors">
+                      <tr
+                        key={course.id}
+                        className="hover:bg-[#EAE3DA]/50 transition-colors"
+                      >
                         {/* Course Title and Instructor */}
                         <td className="py-3 px-4 sm:px-5 max-w-[280px] sm:max-w-[340px]">
                           <div className="min-w-0">
@@ -601,12 +787,21 @@ export default function Courses() {
                             >
                               {course.title}
                             </span>
+
                             <div className="text-[12px] text-[#514940] mt-0.5 flex flex-wrap items-center gap-x-2">
-                              <span>Instructor: <strong className="font-medium text-[#211E1A]">{course.instructor || 'Unassigned'}</strong></span>
+                              <span>
+                                Instructor:{' '}
+                                <strong className="font-medium text-[#211E1A]">
+                                  {course.instructor || 'Unassigned'}
+                                </strong>
+                              </span>
+
                               {course.modulesCount > 0 && (
                                 <>
                                   <span className="text-[#71675D]">•</span>
-                                  <span className="text-[#71675D]">{course.modulesCount} modules</span>
+                                  <span className="text-[#71675D]">
+                                    {course.modulesCount} modules
+                                  </span>
                                 </>
                               )}
                             </div>
@@ -645,8 +840,9 @@ export default function Courses() {
                         {/* Administrative Actions */}
                         <td className="py-3 px-4 sm:px-5 whitespace-nowrap text-right">
                           <div className="inline-flex items-center gap-2">
-                            {/* Review action for pending submissions or review records */}
-                            {(isPending || course.id.startsWith('c-app-')) && (
+                            {/* Review action */}
+                            {(isPending ||
+                              String(course.id || '').startsWith('c-app-')) && (
                               <Link
                                 to={`/admin/review/${course.id}`}
                                 className="px-2.5 py-1 text-[12px] font-semibold text-[#D92D2D] bg-[#EAE3DA] hover:bg-[#D6D0C8] border border-[#B6AA9A] rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
@@ -656,7 +852,7 @@ export default function Courses() {
                               </Link>
                             )}
 
-                            {/* View details page for course */}
+                            {/* View details page */}
                             <Link
                               to={`/courses/${course.id}`}
                               className="px-2.5 py-1 text-[12px] font-medium text-[#211E1A] bg-[#EAE3DA] hover:bg-[#D6D0C8] border border-[#B6AA9A] rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
@@ -669,11 +865,22 @@ export default function Courses() {
                             {course.status !== 'Pending Review' && (
                               <button
                                 type="button"
-                                onClick={() => handleToggleArchiveCourse(course.id, course.status)}
+                                onClick={() =>
+                                  handleToggleArchiveCourse(
+                                    course.id,
+                                    course.status
+                                  )
+                                }
                                 className="px-2 py-1 text-[11px] font-medium text-[#71675D] hover:text-[#211E1A] hover:bg-[#EAE3DA] rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
-                                title={course.status === 'Archived' ? 'Restore to published status' : 'Archive course from catalog'}
+                                title={
+                                  course.status === 'Archived'
+                                    ? 'Restore to published status'
+                                    : 'Archive course from catalog'
+                                }
                               >
-                                {course.status === 'Archived' ? 'Restore' : 'Archive'}
+                                {course.status === 'Archived'
+                                  ? 'Restore'
+                                  : 'Archive'}
                               </button>
                             )}
                           </div>
@@ -691,13 +898,29 @@ export default function Courses() {
             <div className="p-3.5 sm:p-4 border-t border-[#B6AA9A] bg-[#C1B3A0]/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-[12px] sm:text-[13px] text-[#514940]">
               {/* Results Range Count */}
               <div>
-                Showing <strong className="text-[#211E1A]">{startIndex + 1}</strong> to{' '}
+                Showing{' '}
                 <strong className="text-[#211E1A]">
-                  {Math.min(startIndex + pageSize, totalFilteredItems)}
+                  {startIndex + 1}
                 </strong>{' '}
-                of <strong className="text-[#211E1A]">{totalFilteredItems}</strong> courses
-                {(searchQuery || statusFilter !== 'ALL' || categoryFilter !== 'ALL') && (
-                  <span className="text-[#71675D] ml-1">(filtered from {courses.length})</span>
+                to{' '}
+                <strong className="text-[#211E1A]">
+                  {Math.min(
+                    startIndex + pageSize,
+                    totalFilteredItems
+                  )}
+                </strong>{' '}
+                of{' '}
+                <strong className="text-[#211E1A]">
+                  {totalFilteredItems}
+                </strong>{' '}
+                courses
+
+                {(searchQuery ||
+                  statusFilter !== 'ALL' ||
+                  categoryFilter !== 'ALL') && (
+                  <span className="text-[#71675D] ml-1">
+                    (filtered from {courses.length})
+                  </span>
                 )}
               </div>
 
@@ -705,7 +928,10 @@ export default function Courses() {
               <div className="flex items-center gap-2">
                 {/* Page Size Selector */}
                 <div className="flex items-center gap-1.5 mr-2">
-                  <span className="text-[#71675D] text-[11px]">Show:</span>
+                  <span className="text-[#71675D] text-[11px]">
+                    Show:
+                  </span>
+
                   <select
                     value={pageSize}
                     onChange={e => setPageSize(Number(e.target.value))}
@@ -721,7 +947,9 @@ export default function Courses() {
                 {/* Previous Page Button */}
                 <button
                   type="button"
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  onClick={() =>
+                    setCurrentPage(p => Math.max(1, p - 1))
+                  }
                   disabled={safeCurrentPage <= 1}
                   className="px-2.5 py-1 rounded bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#D6D0C8] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
                   aria-label="Previous page"
@@ -731,14 +959,22 @@ export default function Courses() {
 
                 {/* Page Number Indicator */}
                 <span className="px-2 text-xs font-mono text-[#514940]">
-                  Page <strong className="text-[#211E1A]">{safeCurrentPage}</strong> of{' '}
-                  <strong className="text-[#211E1A]">{totalPages}</strong>
+                  Page{' '}
+                  <strong className="text-[#211E1A]">
+                    {safeCurrentPage}
+                  </strong>{' '}
+                  of{' '}
+                  <strong className="text-[#211E1A]">
+                    {totalPages}
+                  </strong>
                 </span>
 
                 {/* Next Page Button */}
                 <button
                   type="button"
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                  onClick={() =>
+                    setCurrentPage(p => Math.min(totalPages, p + 1))
+                  }
                   disabled={safeCurrentPage >= totalPages}
                   className="px-2.5 py-1 rounded bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#D6D0C8] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D]"
                   aria-label="Next page"

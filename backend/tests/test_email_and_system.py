@@ -84,7 +84,8 @@ def test_admin_system_and_test_email(client, db_session, monkeypatch):
 
 
 def test_production_refuses_half_configured_email_and_storage(monkeypatch):
-    base = dict(ENVIRONMENT="production", SECRET_KEY="x" * 40, CORS_ORIGINS="https://app.example.com")
+    # _env_file=None: ignore the developer's local .env so only the values below count
+    base = dict(_env_file=None, ENVIRONMENT="production", SECRET_KEY="x" * 40, CORS_ORIGINS="https://app.example.com")
     Settings(**base, EMAIL_BACKEND="console", STORAGE_BACKEND="local").assert_safe()
     with pytest.raises(RuntimeError, match="SMTP_HOST"):
         Settings(**base, EMAIL_BACKEND="smtp", STORAGE_BACKEND="local").assert_safe()
@@ -94,3 +95,13 @@ def test_production_refuses_half_configured_email_and_storage(monkeypatch):
         Settings(**base, STORAGE_BACKEND="memory").assert_safe()
     Settings(**base, EMAIL_BACKEND="smtp", SMTP_HOST="h", STORAGE_BACKEND="supabase",
              SUPABASE_URL="https://p.supabase.co", SUPABASE_SERVICE_ROLE_KEY="k").assert_safe()
+
+
+def test_smtp_without_host_reports_failure_instead_of_pretending(monkeypatch):
+    """EMAIL_BACKEND=smtp with no SMTP_HOST must not silently fall back to the log."""
+    from app.config.settings import settings
+    from app.services.email_service import EmailService
+
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "smtp")
+    monkeypatch.setattr(settings, "SMTP_HOST", "")
+    assert EmailService().send("a@b.com", "Hi", "Body") is False

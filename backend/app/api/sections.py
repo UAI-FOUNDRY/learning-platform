@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.database.session import get_db
@@ -10,7 +10,7 @@ from app.schemas.section import (
 )
 from app.schemas.common import MessageResponse
 from app.services.section_service import section_service
-from app.api.deps import get_current_user, require_role
+from app.api.deps import get_current_user, get_optional_user, require_role
 
 router = APIRouter()
 
@@ -34,11 +34,11 @@ def create_section(
 def list_sections_for_course(
     course_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
     """
     Lists all sections for a course, ordered by order_index.
-    Accessible to all authenticated users.
+    Public for published courses (video URLs stay hidden unless enrolled or free preview).
     """
     return section_service.list_sections_for_course(db, course_id, current_user)
 

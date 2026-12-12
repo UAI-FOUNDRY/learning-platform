@@ -388,3 +388,40 @@ def test_22_section_deletion_blocked_when_assignment_submissions_exist(client, d
     resp = client.delete(f"/api/v1/sections/{sec.id}", headers=auth_header(instructor))
     assert resp.status_code == 409
     assert "assignment submissions exist" in resp.json()["detail"].lower()
+
+
+def test_published_syllabus_is_public_but_drafts_and_videos_stay_hidden(client, db_session):
+    """Anonymous visitors can read a published course outline; video URLs and drafts stay private."""
+    from app.models.course import Course
+    from app.models.section import Section
+    from app.models.lecture import Lecture
+    from app.models.user import User
+    from app.models.category import Category
+
+    instructor = User(email="outline_inst@platform.com", full_name="Outline", role="instructor", hashed_password="x")
+    category = Category(name="Outline Cat", slug="outline-cat")
+    db_session.add_all([instructor, category])
+    db_session.commit()
+    published = Course(title="Public Outline", category_id=category.id, instructor_id=instructor.id, status="published")
+    draft = Course(title="Secret Draft", category_id=category.id, instructor_id=instructor.id, status="draft")
+    db_session.add_all([published, draft])
+    db_session.commit()
+    section = Section(course_id=published.id, title="Intro", order_index=0)
+    draft_section = Section(course_id=draft.id, title="Hidden", order_index=0)
+    db_session.add_all([section, draft_section])
+    db_session.commit()
+    db_session.add_all([
+        Lecture(section_id=section.id, title="Paid", content_url="https://cdn.example.com/paid.mp4", order_index=0),
+        Lecture(section_id=section.id, title="Free", content_url="https://cdn.example.com/free.mp4", order_index=1, is_preview=True),
+    ])
+    db_session.commit()
+
+    sections = client.get(f"/api/v1/courses/{published.id}/sections")
+    assert sections.status_code == 200 and [s["title"] for s in sections.json()] == ["Intro"]
+
+    lectures = {l["title"]: l for l in client.get(f"/api/v1/sections/{section.id}/lectures").json()}
+    assert lectures["Paid"]["content_url"] is None
+    assert lectures["Free"]["content_url"] == "https://cdn.example.com/free.mp4"
+
+    assert client.get(f"/api/v1/courses/{draft.id}/sections").status_code == 404
+    assert client.get(f"/api/v1/sections/{draft_section.id}/lectures").status_code == 404

@@ -1,154 +1,120 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { learnerService } from '../../services/learnerService';
+import PageContainer from '../../components/layout/PageContainer';
+import CourseThumbnail from '../../components/course/CourseThumbnail';
+import Button from '../../components/common/Button';
+import Card from '../../components/common/Card';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import Icon from '../../components/common/Icon';
+import { levelLabel } from '../../utils/constants';
+import { formatRelativeTime } from '../../utils/formatDate';
 
 export default function Wishlist() {
   const navigate = useNavigate();
-  const [wishlist, setWishlist] = useState(() => learnerService.getWishlist());
-  const [toastMessage, setToastMessage] = useState(null);
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
 
-  useEffect(() => {
-    return learnerService.subscribe((state) => {
-      setWishlist(state.wishlist || []);
-    });
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setItems(await learnerService.getWishlist());
+    } catch (err) {
+      setError(err.message);
+      setItems([]);
+    }
   }, []);
 
-  const handleEnroll = (course) => {
-    learnerService.enrollCourse(course);
-    setToastMessage(`Enrolled in "${course.title}"! Redirecting to course player...`);
-    setTimeout(() => {
-      navigate(`/learner/player/${course.id}`);
-    }, 1200);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const remove = async (courseId) => {
+    setBusyId(courseId);
+    try {
+      await learnerService.removeFromWishlist(courseId);
+      setItems((list) => list.filter((c) => c.id !== courseId));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleRemove = (courseId) => {
-    learnerService.removeFromWishlist(courseId);
+  const enroll = async (courseId) => {
+    setBusyId(courseId);
+    setError('');
+    try {
+      await learnerService.enroll(courseId);
+      await learnerService.removeFromWishlist(courseId).catch(() => {});
+      navigate(`/learner/player/${courseId}`);
+    } catch (err) {
+      // Already enrolled: just open the course.
+      if (err.status === 409) navigate(`/learner/player/${courseId}`);
+      else setError(err.message);
+      setBusyId(null);
+    }
   };
+
+  if (items === null) return <Loader fullPage />;
 
   return (
-    <div className="space-y-6 animate-fade-in font-sans">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#B6AA9A]/60 pb-5">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#211E1A] tracking-tight">
-            Saved Courses & Wishlist
-          </h1>
-          <p className="text-xs sm:text-sm text-[#514940] mt-1">
-            Programs you’ve bookmarked for upcoming terms or independent study.
-          </p>
-        </div>
-
-        <Link
-          to="/courses"
-          className="px-4 py-2.5 rounded-xl bg-[#211E1A] hover:bg-black text-white font-extrabold text-xs transition-colors flex items-center justify-center gap-2 self-start sm:self-auto shadow-2xs"
-        >
-          <span>Explore More Courses</span>
-          <span>→</span>
-        </Link>
-      </div>
-
-      {/* Wishlist Grid */}
-      {wishlist.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {wishlist.map((course) => (
-            <div
-              key={course.id}
-              className="bg-white border-2 border-[#B6AA9A] rounded-3xl overflow-hidden shadow-sm hover-lift flex flex-col justify-between"
-            >
-              <div className="h-44 bg-[#C8BBAA] relative overflow-hidden group">
-                <img
-                  src={course.thumbnail}
-                  alt={course.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute top-3 left-3">
-                  <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A]">
-                    {course.category}
-                  </span>
-                </div>
-                <div className="absolute top-3 right-3">
-                  <button
-                    type="button"
-                    onClick={() => handleRemove(course.id)}
-                    className="w-8 h-8 rounded-full bg-white/90 text-red-600 hover:bg-white flex items-center justify-center text-xs shadow-xs transition-transform hover:scale-110"
-                    title="Remove from wishlist"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-extrabold text-base text-[#211E1A] line-clamp-1">
-                    {course.title}
-                  </h3>
-                  <p className="text-xs text-[#514940] mt-1 line-clamp-2 leading-relaxed">
-                    {course.description}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-[#71675D]">
-                  <span className="font-bold text-[#211E1A]">{course.instructor}</span>
-                  <span className="flex items-center gap-1 font-bold text-amber-800">
-                    <span>★</span>
-                    <span>{course.rating || 4.9}</span>
-                  </span>
-                </div>
-
-                <div className="pt-2 border-t border-[#B6AA9A]/40 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleEnroll(course)}
-                    className="flex-1 py-2.5 px-3 bg-[#D92D2D] hover:bg-[#B91C1C] text-white rounded-xl text-xs font-black transition-all shadow-xs flex items-center justify-center gap-1.5"
-                  >
-                    <span>Enroll Now (Free)</span>
-                    <span>→</span>
-                  </button>
-
-                  <Link
-                    to={`/courses/${course.id}`}
-                    className="p-2.5 bg-[#EAE3DA] hover:bg-[#D6D0C8] border border-[#B6AA9A] rounded-xl text-xs font-bold text-[#211E1A]"
-                    title="View syllabus details"
-                  >
-                    👁️
-                  </Link>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+    <PageContainer title="Wishlist" subtitle="Courses you've saved for later.">
+      <ErrorMessage message={error} onRetry={load} />
+      {items.length === 0 && !error ? (
+        <Card>
+          <EmptyState
+            icon={<Icon name="heart" />}
+            title="Your wishlist is empty"
+            description="Save courses from the catalog to come back to them later."
+            action={<Button to="/learner/courses">Browse courses</Button>}
+          />
+        </Card>
       ) : (
-        /* Empty State */
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-12 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#EAE3DA] text-[#211E1A] mx-auto flex items-center justify-center text-3xl">
-            💖
-          </div>
-          <h3 className="text-lg font-black text-[#211E1A]">
-            Your Wishlist is Empty
-          </h3>
-          <p className="text-xs text-[#514940] max-w-sm mx-auto">
-            Explore our comprehensive curriculum catalog to bookmark cutting-edge AI, Systems, and Engineering courses.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/courses"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#211E1A] hover:bg-black text-white text-xs font-black transition-colors shadow-sm"
-            >
-              <span>Discover Courses</span>
-              <span>→</span>
-            </Link>
-          </div>
-        </div>
+        <ul className="space-y-3">
+          {items.map((course) => (
+            <li key={course.id}>
+              <Card padded={false} className="flex flex-col overflow-hidden sm:flex-row">
+                <Link
+                  to={`/learner/courses/${course.id}`}
+                  className="aspect-video bg-mocha sm:aspect-auto sm:w-48 sm:shrink-0"
+                >
+                  <CourseThumbnail course={course} />
+                </Link>
+                <div className="flex flex-1 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <Link
+                      to={`/learner/courses/${course.id}`}
+                      className="font-medium text-brown-soft hover:text-burgundy"
+                    >
+                      {course.title}
+                    </Link>
+                    {course.subtitle && (
+                      <p className="mt-0.5 text-sm text-brown-muted line-clamp-2">{course.subtitle}</p>
+                    )}
+                    <p className="mt-1 text-xs text-cosmic-dark">
+                      {[levelLabel(course.level), course.savedAt && `Saved ${formatRelativeTime(course.savedAt)}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => remove(course.id)} disabled={busyId === course.id}>
+                      Remove
+                    </Button>
+                    <Button size="sm" onClick={() => enroll(course.id)} loading={busyId === course.id}>
+                      Enroll
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       )}
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#211E1A] text-white border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-slide-up">
-          <span className="text-2xl">⚡</span>
-          <p className="font-extrabold text-xs">{toastMessage}</p>
-        </div>
-      )}
-    </div>
+    </PageContainer>
   );
 }

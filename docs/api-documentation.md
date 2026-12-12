@@ -60,6 +60,7 @@ Every error is JSON: `{ "message": "...", "detail": ..., "error_type": "..." }`.
 * Every attempt is stored in `login_history`.
 * If `users.require_email_verification` is on, unverified users (except Super Admin) cannot log in.
 * `users.allow_public_registration` and `users.allow_instructor_self_signup` are enforced on `/auth/register`.
+* `/auth/register` uses the same `security.password_min_length` rule (default 8) as password reset and change.
 * Minimum length of new passwords: setting `security.password_min_length` (default 8).
 * Email: `EMAIL_BACKEND=console` (default) prints the email, including the link, in the server log.
   Use `smtp` plus the `SMTP_*` variables for real delivery.
@@ -160,12 +161,15 @@ includes `open_reports`.
 ## Who can see course content
 
 - **Course outline** (`GET /courses/{id}/sections`, `/sections/{id}`, `/sections/{id}/lectures`, `/lectures/{id}`):
-  any logged-in user for a *published* course; for a draft, pending or rejected course only the owning instructor, a
+  anyone for a *published* course (`/courses/{id}/sections` and `/sections/{id}/lectures` also work without logging in,
+  so the public course page can show the syllabus); for a draft, pending or rejected course only the owning instructor, a
   super admin, or a learner who was enrolled while it was live. Everyone else gets `404`.
 - **Lecture `content_url`** (the video/file link) is only returned to the owner, super admins, enrolled learners
   (ACTIVE or COMPLETED), and for lectures marked `is_preview: true` (free preview). For everybody else it is `null`.
   Instructors set the preview flag with `is_preview` on lecture create/update.
 - Quizzes, assignments, submissions, enrollments, progress: enrolled learner (own data only), course owner, super admin.
+  `GET /sections/{id}/quizzes` includes `question_count`; `GET /assignments/{id}/submissions` includes the learner's
+  `user_name` and `user_email` for graders.
 - Anonymous visitors can only call the endpoints listed in `PUBLIC` in `backend/tests/test_permissions.py`
   (health, auth, catalog, reviews list, certificate verify, public settings). The test fails if a new route is open by accident.
 

@@ -1,442 +1,167 @@
 /**
- * Learner Service
- * Manages reactive learner state, enrollments, lesson progress,
- * coding evaluations, quiz attempts, assignments, and certificates.
- *
- * Persists locally under 'learnspace_learner_state' and broadcasts
- * custom events for instant cross-component synchronization.
+ * Everything a learner does, backed by the FastAPI endpoints:
+ * enrollments, progress, curriculum, notes, quizzes, assignments,
+ * certificates, wishlist, gamification and the profile.
  */
+import { apiClient, apiBlob } from './api';
+import { courseService } from './courseService';
+import { listFrom, normalizeCourse } from '../utils/course';
+import { timeOf } from '../utils/formatDate';
 
-import {
-  mockLearnerProfile,
-  initialEnrolledCourses,
-  mockLearnerCertificates,
-  mockWishlistCourses,
-  mockUpcomingAssessments
-} from '../data/mockLearnerData';
-import { mockAssessments } from '../data/mockAssessments';
+const enc = encodeURIComponent;
+const safe = (promise, fallback) => promise.catch(() => fallback);
 
-const LEARNER_STORAGE_KEY = 'learnspace_learner_state';
-const LEARNER_EVENT_KEY = 'learnspace_learner_state_updated';
-
-function getStoredState() {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return {
-      profile: mockLearnerProfile,
-      enrolledCourses: initialEnrolledCourses,
-      certificates: mockLearnerCertificates,
-      wishlist: mockWishlistCourses,
-      assessments: mockUpcomingAssessments,
-      submissions: {}
-    };
-  }
-
-  try {
-    const raw = localStorage.getItem(LEARNER_STORAGE_KEY);
-    if (!raw) {
-      const initial = {
-        profile: mockLearnerProfile,
-        enrolledCourses: initialEnrolledCourses,
-        certificates: mockLearnerCertificates,
-        wishlist: mockWishlistCourses,
-        assessments: mockUpcomingAssessments,
-        submissions: {}
-      };
-      localStorage.setItem(LEARNER_STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return {
-      profile: mockLearnerProfile,
-      enrolledCourses: initialEnrolledCourses,
-      certificates: mockLearnerCertificates,
-      wishlist: mockWishlistCourses,
-      assessments: mockUpcomingAssessments,
-      submissions: {}
-    };
-  }
-}
-
-function saveState(state) {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    localStorage.setItem(LEARNER_STORAGE_KEY, JSON.stringify(state));
-    window.dispatchEvent(new CustomEvent(LEARNER_EVENT_KEY, { detail: state }));
-  } catch {
-    // Ignore storage errors in demo
-  }
+/** Combines an enrollment (with its course) and that course's progress summary. */
+function toLearnerCourse(enrollment, progress) {
+  const course = normalizeCourse(enrollment.course) || { id: enrollment.course_id, title: 'Course' };
+  const percent = Math.round(progress?.completion_percentage ?? 0);
+  return {
+    ...course,
+    enrollmentId: enrollment.id,
+    enrollmentStatus: enrollment.status,
+    enrolledAt: enrollment.enrolled_at,
+    lastAccessedAt: enrollment.last_accessed_at || enrollment.enrolled_at,
+    progressPercent: percent,
+    completedLectures: progress?.completed_lectures ?? 0,
+    totalLectures: progress?.total_lectures ?? 0,
+    nextLectureId: progress?.next_lecture_id || enrollment.last_lecture_id || null,
+    isCompleted: Boolean(progress?.is_completed) || enrollment.status === 'COMPLETED',
+  };
 }
 
 export const learnerService = {
-  subscribe(callback) {
-    if (typeof window === 'undefined') return () => {};
-    const handler = () => callback(getStoredState());
-    window.addEventListener(LEARNER_EVENT_KEY, handler);
-    return () => window.removeEventListener(LEARNER_EVENT_KEY, handler);
+  // ---------------------------------------------------------------- courses
+  /** Enrolled courses with progress, most recently used first. */
+  async getMyCourses() {
+    const [enrollments, overview] = await Promise.all([
+      apiClient('/enrollments/my', { params: { limit: 100 } }).then(listFrom),
+      safe(apiClient('/progress/my'), { courses: [] }),
+    ]);
+    const progressByCourse = new Map((overview?.courses || []).map((p) => [p.course_id, p]));
+    return enrollments
+      .filter((e) => e.status !== 'DROPPED' && e.status !== 'CANCELLED')
+      .map((e) => toLearnerCourse(e, progressByCourse.get(e.course_id)))
+      .sort((a, b) => timeOf(b.lastAccessedAt) - timeOf(a.lastAccessedAt));
   },
 
-  getProfile() {
-    return getStoredState().profile;
-  },
-
-  updateProfile(updates) {
-    const state = getStoredState();
-    state.profile = {
-      ...state.profile,
-      ...updates
-    };
-    saveState(state);
-    return state.profile;
-  },
-
-  getEnrolledCourses(filter = 'all') {
-    const courses = getStoredState().enrolledCourses || [];
-    if (filter === 'completed') {
-      return courses.filter(c => c.progressPercent >= 100);
+  async isEnrolled(courseId) {
+    try {
+      const courses = await this.getMyCourses();
+      return courses.some((c) => String(c.id) === String(courseId));
+    } catch {
+      return false;
     }
-    if (filter === 'in-progress') {
-      return courses.filter(c => c.progressPercent < 100);
-    }
-    return courses;
   },
 
-  getCourseById(courseId) {
-    const courses = getStoredState().enrolledCourses || [];
-    return courses.find(c => String(c.id) === String(courseId)) || null;
+  enroll: (courseId) => apiClient(`/courses/${enc(courseId)}/enroll`, { method: 'POST' }),
+  unenroll: (enrollmentId) => apiClient(`/enrollments/${enc(enrollmentId)}`, { method: 'DELETE' }),
+
+  /** Everything the course player needs in one call. */
+  async getCoursePlayerData(courseId) {
+    const [course, curriculum, progress] = await Promise.all([
+      courseService.getCourseById(courseId),
+      courseService.getCurriculum(courseId, { withAssessments: true }),
+      safe(apiClient(`/progress/${enc(courseId)}`), null),
+    ]);
+    return { course, curriculum, progress };
   },
 
-  enrollCourse(course) {
-    if (!course || !course.id) return null;
-    const state = getStoredState();
-    const existing = state.enrolledCourses.find(c => String(c.id) === String(course.id));
-    if (existing) return existing;
+  getCourseProgress: (courseId) => apiClient(`/progress/${enc(courseId)}`),
 
-    const newEnrolled = {
-      id: course.id,
-      title: course.title,
-      description: course.description || 'Master this comprehensive subject with hands-on practice.',
-      instructor: course.instructor || 'LearnSpace Faculty',
-      instructorTitle: course.instructorTitle || 'Course Instructor',
-      category: course.category || 'Technology',
-      level: course.level || 'All Levels',
-      thumbnail: course.thumbnail || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
-      progressPercent: 0,
-      enrolledAt: new Date().toISOString().split('T')[0],
-      lastAccessedAt: new Date().toISOString(),
-      lastLessonId: 'les-new-1',
-      lastLessonTitle: 'Introduction & Course Syllabus',
-      totalLessons: course.modulesCount ? course.modulesCount * 3 : 6,
-      completedLessonsCount: 0,
-      modules: [
-        {
-          id: `mod-${course.id}-1`,
-          title: 'Module 1: Getting Started & Prerequisites',
-          lessons: [
-            {
-              id: `les-${course.id}-1`,
-              title: 'Welcome & Curriculum Overview',
-              type: 'Video',
-              duration: '12 min',
-              completed: false,
-              videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-              summary: 'Welcome to the course! In this introductory lecture, we outline all learning milestones and required setup tools.'
-            },
-            {
-              id: `les-${course.id}-2`,
-              title: 'Foundational Concepts & Architecture',
-              type: 'Article',
-              duration: '15 min',
-              completed: false,
-              content: `### Getting Started with ${course.title}\n\nWelcome to your learning journey! In this module, you will build core conceptual foundations.\n\nTake notes using the side panel and test your knowledge as you advance through the curriculum.`
-            },
-            {
-              id: `les-${course.id}-3`,
-              title: 'Module 1 Interactive Coding Exercise',
-              type: 'Coding Exercise',
-              duration: '25 min',
-              completed: false,
-              starterCode: `# Starter workspace for ${course.title}\ndef solve():\n    return "Ready to learn!"\n\nprint(solve())`,
-              testCases: [
-                { id: 'tc-gen-1', input: 'solve()', expected: '"Ready to learn!"', description: 'Execution check' }
-              ]
-            }
-          ]
-        }
-      ]
-    };
+  /** Mark a lecture complete/incomplete. */
+  setLectureCompleted: (lectureId, isCompleted = true) =>
+    apiClient(`/progress/lectures/${enc(lectureId)}`, { method: 'POST', body: { is_completed: isCompleted } }),
 
-    state.enrolledCourses.unshift(newEnrolled);
-    // Remove from wishlist if present
-    state.wishlist = (state.wishlist || []).filter(w => String(w.id) !== String(course.id));
-    saveState(state);
-    return newEnrolled;
+  /** Save the video position so the learner can resume later. */
+  saveLecturePosition: (lectureId, seconds) =>
+    apiClient(`/progress/lectures/${enc(lectureId)}`, {
+      method: 'POST',
+      body: { last_position_seconds: Math.max(0, Math.floor(seconds || 0)) },
+    }),
+
+  // ------------------------------------------------------------------ notes
+  getNotes: (params = {}) => apiClient('/learning/notes', { params }).then(listFrom),
+  addNote: (lectureId, content, timestampSeconds) =>
+    apiClient(`/learning/lectures/${enc(lectureId)}/notes`, {
+      body: { content, timestamp_seconds: timestampSeconds ?? null },
+    }),
+  updateNote: (noteId, content) => apiClient(`/learning/notes/${enc(noteId)}`, { method: 'PUT', body: { content } }),
+  deleteNote: (noteId) => apiClient(`/learning/notes/${enc(noteId)}`, { method: 'DELETE' }),
+
+  // ---------------------------------------------------------------- quizzes
+  /** Learners get the quiz without the correct answers. */
+  getQuiz: (quizId) => apiClient(`/quizzes/${enc(quizId)}`),
+  getQuizAttempts: (quizId) => apiClient(`/quizzes/${enc(quizId)}/attempts`).then(listFrom),
+  /** answers: { [questionId]: selectedOption } */
+  submitQuiz: (quizId, answers) =>
+    apiClient(`/quizzes/${enc(quizId)}/attempt`, {
+      body: {
+        answers: Object.entries(answers).map(([question_id, selected_option]) => ({ question_id, selected_option })),
+      },
+    }),
+
+  // ------------------------------------------------------------ assignments
+  /** Includes `my_submission` for learners. */
+  getAssignment: (assignmentId) => apiClient(`/assignments/${enc(assignmentId)}`),
+  submitAssignment: (assignmentId, submissionUrl) =>
+    apiClient(`/assignments/${enc(assignmentId)}/submit`, { body: { submission_url: submissionUrl } }),
+  /** Attach a file to an existing submission. */
+  uploadSubmissionFile(submissionId, file) {
+    const form = new FormData();
+    form.append('purpose', 'assignment_file');
+    form.append('target_id', submissionId);
+    form.append('file', file);
+    return apiClient('/uploads', { body: form });
   },
 
-  markLessonCompleted(courseId, lessonId) {
-    const state = getStoredState();
-    const courseIndex = state.enrolledCourses.findIndex(c => String(c.id) === String(courseId));
-    if (courseIndex === -1) return null;
+  // ----------------------------------------------------------- certificates
+  getCertificates: () => apiClient('/certificates/my').then(listFrom),
+  claimCertificate: (courseId) => apiClient(`/certificates/courses/${enc(courseId)}/claim`, { method: 'POST' }),
+  downloadCertificatePdf: (certificateId) => apiBlob(`/certificates/${enc(certificateId)}/pdf`),
+  verifyCertificate: (code) => apiClient(`/certificates/verify/${enc(code)}`),
 
-    const course = { ...state.enrolledCourses[courseIndex] };
-    let totalLessons = 0;
-    let completedCount = 0;
-
-    course.modules = (course.modules || []).map(module => ({
-      ...module,
-      lessons: (module.lessons || []).map(lesson => {
-        totalLessons += 1;
-        if (String(lesson.id) === String(lessonId)) {
-          const updated = { ...lesson, completed: true };
-          completedCount += 1;
-          return updated;
-        }
-        if (lesson.completed) completedCount += 1;
-        return lesson;
-      })
+  // --------------------------------------------------------------- wishlist
+  async getWishlist() {
+    const items = listFrom(await apiClient('/learning/wishlist'));
+    return items.map((item) => ({
+      ...normalizeCourse(item.course || { id: item.course_id }),
+      wishlistId: item.id,
+      savedAt: item.created_at,
     }));
-
-    course.completedLessonsCount = completedCount;
-    course.totalLessons = Math.max(totalLessons, course.totalLessons || 1);
-    course.progressPercent = Math.min(100, Math.round((completedCount / course.totalLessons) * 100));
-    course.lastAccessedAt = new Date().toISOString();
-
-    // Check if 100% completed and award certificate
-    if (course.progressPercent === 100 && !course.certificateId) {
-      const certId = `cert-${Date.now().toString().slice(-6)}`;
-      course.certificateId = certId;
-      course.completedAt = new Date().toISOString();
-
-      const newCert = {
-        id: certId,
-        certificateNumber: `LS-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}-${course.category?.slice(0, 3).toUpperCase() || 'STD'}`,
-        courseId: course.id,
-        courseTitle: course.title,
-        instructor: course.instructor,
-        instructorTitle: course.instructorTitle || 'Course Instructor',
-        organization: 'LearnSpace Institute of Technology',
-        recipientName: state.profile.name,
-        recipientEmail: state.profile.email,
-        issueDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-        gradeScore: 96,
-        status: 'Verified',
-        verificationUrl: `https://learnspace.org/verify/LS-${certId}`,
-        skills: [course.category, 'Practical Problem Solving', 'Curriculum Mastery'],
-        description: `Successfully completed all modules, lectures, and hands-on laboratory exercises for ${course.title}.`
-      };
-
-      state.certificates = [newCert, ...(state.certificates || [])];
-      state.profile.stats.completedCourses = (state.profile.stats.completedCourses || 0) + 1;
-    }
-
-    state.enrolledCourses[courseIndex] = course;
-    saveState(state);
-    return course;
   },
+  addToWishlist: (courseId) => apiClient(`/learning/wishlist/${enc(courseId)}`, { method: 'POST' }),
+  removeFromWishlist: (courseId) => apiClient(`/learning/wishlist/${enc(courseId)}`, { method: 'DELETE' }),
 
-  saveLessonNotes(courseId, lessonId, notes) {
-    const state = getStoredState();
-    const course = state.enrolledCourses.find(c => String(c.id) === String(courseId));
-    if (!course) return;
+  // ----------------------------------------------------------- gamification
+  getGamification: () => apiClient('/gamification/me'),
+  getBadges: (earnedOnly = false) =>
+    apiClient('/gamification/me/badges', { params: { earned_only: earnedOnly || undefined } }).then(listFrom),
+  getActivity: (days = 30) => apiClient('/gamification/me/activity', { params: { days } }).then(listFrom),
+  getLeaderboard: (period = 'all', limit = 20) => apiClient('/gamification/leaderboard', { params: { period, limit } }),
 
-    course.modules?.forEach(module => {
-      module.lessons?.forEach(lesson => {
-        if (String(lesson.id) === String(lessonId)) {
-          lesson.notes = notes;
-        }
-      });
-    });
+  // -------------------------------------------------------------------- Q&A
+  getQuestions: (courseId, params = {}) =>
+    apiClient(`/qa/courses/${enc(courseId)}/questions`, { params }).then(listFrom),
+  getQuestion: (questionId) => apiClient(`/qa/questions/${enc(questionId)}`),
+  askQuestion: (courseId, { title, body, lectureId }) =>
+    apiClient(`/qa/courses/${enc(courseId)}/questions`, { body: { title, body, lecture_id: lectureId || null } }),
+  answerQuestion: (questionId, body) => apiClient(`/qa/questions/${enc(questionId)}/answers`, { body: { body } }),
+  upvoteAnswer: (answerId) => apiClient(`/qa/answers/${enc(answerId)}/upvote`, { method: 'POST' }),
 
-    saveState(state);
+  // ---------------------------------------------------------------- reviews
+  getMyReviews: () => apiClient('/reviews/my').then(listFrom),
+  createReview: (courseId, rating, text) =>
+    apiClient('/reviews', { body: { course_id: courseId, rating, review_text: text || null } }),
+  updateReview: (reviewId, rating, text) =>
+    apiClient(`/reviews/${enc(reviewId)}`, { method: 'PUT', body: { rating, review_text: text || null } }),
+
+  // ---------------------------------------------------------------- profile
+  getProfile: () => apiClient('/users/me'),
+  updateProfile: (data) => apiClient('/users/me', { method: 'PUT', body: data }),
+  uploadAvatar(file) {
+    const form = new FormData();
+    form.append('purpose', 'avatar');
+    form.append('file', file);
+    return apiClient('/uploads', { body: form });
   },
-
-  getQuizById(quizId) {
-    const mockFound = mockAssessments.find(a => String(a.id) === String(quizId) && a.type === 'Quiz');
-    if (mockFound) return mockFound;
-
-    // Default fallback quiz
-    return {
-      id: quizId,
-      title: 'Course Concept Mastery Quiz',
-      type: 'Quiz',
-      totalMarks: 100,
-      passingScore: 75,
-      timeLimitMinutes: 20,
-      questions: [
-        {
-          id: 'q-1',
-          prompt: 'What is the primary benefit of automatic differentiation in neural network frameworks?',
-          type: 'Multiple Choice',
-          points: 25,
-          options: [
-            'Avoids computing mathematical gradients manually',
-            'Decreases model parameter memory footprint',
-            'Eliminates the requirement for GPU drivers',
-            'Enforces deterministic random seed initialization'
-          ],
-          correctAnswer: 'Avoids computing mathematical gradients manually',
-          explanation: 'Automatic differentiation constructs computational graphs dynamically to calculate gradients via reverse-mode autodiff, eliminating error-prone manual calculus.'
-        },
-        {
-          id: 'q-2',
-          prompt: 'PyTorch tensors require contiguous memory layout when applying views or certain reshapes.',
-          type: 'True/False',
-          points: 25,
-          options: ['True', 'False'],
-          correctAnswer: 'True',
-          explanation: 'Applying stride-based slicing creates non-contiguous tensors. Calling .view() on them requires invoking .contiguous() first.'
-        },
-        {
-          id: 'q-3',
-          prompt: 'Which loss function is specifically matched with LogSoftmax for categorical classification?',
-          type: 'Multiple Choice',
-          points: 25,
-          options: [
-            'Negative Log-Likelihood Loss (NLLLoss)',
-            'Mean Squared Error (MSELoss)',
-            'Binary Cross-Entropy (BCELoss)',
-            'Huber Loss'
-          ],
-          correctAnswer: 'Negative Log-Likelihood Loss (NLLLoss)',
-          explanation: 'CrossEntropyLoss in PyTorch combines LogSoftmax and NLLLoss into a single numerically stable implementation.'
-        },
-        {
-          id: 'q-4',
-          prompt: 'Dropout layers are active during both training and evaluation phases.',
-          type: 'True/False',
-          points: 25,
-          options: ['True', 'False'],
-          correctAnswer: 'False',
-          explanation: 'Dropout randomly zeroes neuron activations during training for regularization, but is deactivated during model.eval().'
-        }
-      ]
-    };
-  },
-
-  submitQuizAttempt(quizId, answers) {
-    const quiz = this.getQuizById(quizId);
-    let correctCount = 0;
-    let earnedPoints = 0;
-
-    const breakdown = (quiz.questions || []).map(q => {
-      const selected = answers[q.id];
-      const isCorrect = String(selected || '').trim().toLowerCase() === String(q.correctAnswer || '').trim().toLowerCase();
-      if (isCorrect) {
-        correctCount += 1;
-        earnedPoints += q.points || 20;
-      }
-      return {
-        questionId: q.id,
-        prompt: q.prompt,
-        selected,
-        correctAnswer: q.correctAnswer,
-        isCorrect,
-        explanation: q.explanation || ''
-      };
-    });
-
-    const scorePercent = Math.round((earnedPoints / (quiz.totalMarks || 100)) * 100);
-    const passed = scorePercent >= (quiz.passingScore || 70);
-
-    const result = {
-      quizId,
-      scorePercent,
-      earnedPoints,
-      totalMarks: quiz.totalMarks || 100,
-      passed,
-      correctCount,
-      totalQuestions: quiz.questions?.length || 0,
-      breakdown,
-      submittedAt: new Date().toISOString()
-    };
-
-    const state = getStoredState();
-    state.submissions[quizId] = result;
-    if (passed) {
-      state.profile.stats.totalPoints = (state.profile.stats.totalPoints || 0) + earnedPoints;
-    }
-    saveState(state);
-    return result;
-  },
-
-  getAssignmentById(assignmentId) {
-    const found = mockAssessments.find(a => String(a.id) === String(assignmentId) && a.type === 'Assignment');
-    if (found) return found;
-
-    return {
-      id: assignmentId,
-      title: 'Production Deployment & Architecture Deliverable',
-      courseTitle: 'Kubernetes in Production: Zero to Hero',
-      category: 'Cloud Engineering',
-      status: 'Published',
-      totalMarks: 100,
-      passingScore: 70,
-      description: 'Implement a complete production manifest or infrastructure bundle following industry best practices.',
-      rubric: [
-        { criterion: 'Architectural completeness and file hierarchy', points: 30 },
-        { criterion: 'Configuration validation and automated checks', points: 30 },
-        { criterion: 'Documentation and deployment README instructions', points: 20 },
-        { criterion: 'Security configurations and least privilege principles', points: 20 }
-      ]
-    };
-  },
-
-  submitAssignment(assignmentId, submissionData) {
-    const state = getStoredState();
-    const submission = {
-      assignmentId,
-      ...submissionData,
-      status: 'Submitted',
-      submittedAt: new Date().toISOString(),
-      grade: null,
-      feedback: 'Your submission is queued for faculty grading. Review expected within 48 hours.'
-    };
-
-    state.submissions[assignmentId] = submission;
-    saveState(state);
-    return submission;
-  },
-
-  getCertificates() {
-    return getStoredState().certificates || [];
-  },
-
-  getWishlist() {
-    return getStoredState().wishlist || [];
-  },
-
-  addToWishlist(course) {
-    if (!course || !course.id) return;
-    const state = getStoredState();
-    if (!state.wishlist.some(w => String(w.id) === String(course.id))) {
-      state.wishlist.push({
-        id: course.id,
-        title: course.title,
-        description: course.description,
-        instructor: course.instructor,
-        category: course.category,
-        level: course.level,
-        rating: course.rating || 4.8,
-        ratingCount: course.ratingCount || 24,
-        thumbnail: course.thumbnail || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
-        savedAt: new Date().toISOString().split('T')[0]
-      });
-      saveState(state);
-    }
-  },
-
-  removeFromWishlist(courseId) {
-    const state = getStoredState();
-    state.wishlist = (state.wishlist || []).filter(w => String(w.id) !== String(courseId));
-    saveState(state);
-  },
-
-  isInWishlist(courseId) {
-    const wishlist = getStoredState().wishlist || [];
-    return wishlist.some(w => String(w.id) === String(courseId));
-  },
-
-  getUpcomingDeadlines() {
-    return getStoredState().assessments || [];
-  }
 };

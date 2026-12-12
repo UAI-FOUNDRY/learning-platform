@@ -32,6 +32,8 @@ class AuthService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Public registration is currently disabled",
             )
+        # Same rule as reset/change password (admin-configurable, default 8).
+        self.check_new_password(db, user_in.password)
         clean_email = user_in.email.lower().strip()
         existing_user = self.get_user_by_email(db, clean_email)
         if existing_user:

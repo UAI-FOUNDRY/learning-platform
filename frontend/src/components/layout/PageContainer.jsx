@@ -1,21 +1,42 @@
-import React from 'react';
+import React, { useContext } from 'react';
+import { ShellContext } from './ShellContext';
 
-export default function PageContainer({ title, subtitle, className = '', children }) {
+export default function PageContainer({ title, subtitle, actions, className = '', children }) {
+  const inShell = useContext(ShellContext);
+
+  const header = title ? (
+    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h1
+          className={
+            inShell
+              ? 'text-2xl font-semibold text-brown-soft'
+              : 'font-serif text-3xl font-semibold text-brown-soft sm:text-4xl'
+          }
+        >
+          {title}
+        </h1>
+        {subtitle && (
+          <p className={`mt-1.5 max-w-2xl text-brown-muted ${inShell ? 'text-sm' : 'text-base'}`}>{subtitle}</p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  ) : null;
+
+  if (inShell) {
+    return (
+      <div className={`w-full ${className}`}>
+        {header}
+        {children}
+      </div>
+    );
+  }
+
   return (
-    <main className={`max-w-7xl 2xl:max-w-[1536px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 w-full ${className}`}>
-      {title && (
-        <div className="mb-6 sm:mb-8">
-          <h1 className="text-3xl sm:text-4xl font-serif font-bold text-burgundy tracking-tight">
-            {title}
-          </h1>
-          {subtitle && (
-            <p className="mt-2 text-base sm:text-lg text-brown-soft leading-relaxed max-w-2xl">
-              {subtitle}
-            </p>
-          )}
-        </div>
-      )}
+    <div className={`mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 ${className}`}>
+      {header}
       {children}
-    </main>
+    </div>
   );
 }

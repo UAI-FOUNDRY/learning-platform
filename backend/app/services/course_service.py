@@ -22,22 +22,41 @@ class CourseService:
         return db.query(Course).filter(Course.id == course_id).first()
 
     def get_course(self, db: Session, course_id: str, current_user: Optional[User] = None) -> Course:
-        course = self.get_by_id(db, course_id)
-        if not course:
+     course = self.get_by_id(db, course_id)
+
+     if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Course not found"
+        )
+
+    # Published courses are accessible to everyone.
+     if course.status.lower() != CourseStatus.PUBLISHED:
+
+        # Super Admin can access all courses.
+        if current_user and current_user.role == "super_admin":
+            pass
+
+        # Instructors can access only their own unpublished courses.
+        elif (
+            current_user
+            and current_user.role == "instructor"
+            and course.instructor_id == current_user.id
+        ):
+            pass
+
+        # Everyone else is denied access.
+        else:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Course not found"
             )
 
-        if current_user is None or current_user.role == "learner":
-            if course.status.lower() != CourseStatus.PUBLISHED:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Course not found"
-                )
-            course.review_feedback = None
+    # Hide review feedback from anonymous users and learners.
+     if current_user is None or current_user.role == "learner":
+        course.review_feedback = None
 
-        return course
+     return course
 
     def list_courses(
         self,
@@ -52,27 +71,65 @@ class CourseService:
         level: Optional[str] = None,
         language: Optional[str] = None,
     ) -> List[Course]:
+
         query = db.query(Course)
 
         if level:
-            query = query.filter(func.lower(Course.level) == level.strip().lower())
+            query = query.filter(
+                func.lower(Course.level) == level.strip().lower()
+            )
+
         if language:
-            query = query.filter(func.lower(Course.language) == language.strip().lower())
+            query = query.filter(
+                func.lower(Course.language) == language.strip().lower()
+            )
 
         if category_id:
-            query = query.filter(Course.category_id == category_id.strip())
+            query = query.filter(
+                Course.category_id == category_id.strip()
+            )
 
         if instructor_id:
-            query = query.filter(Course.instructor_id == instructor_id.strip())
+            query = query.filter(
+                Course.instructor_id == instructor_id.strip()
+            )
 
-        if current_user is None or current_user.role == "learner":
-            # Anonymous visitors and learners only see published courses in the catalog
-            query = query.filter(func.lower(Course.status) == CourseStatus.PUBLISHED)
-        elif status_filter:
-            query = query.filter(func.lower(Course.status) == status_filter.strip().lower())
+        # Role-based course visibility.
+        if current_user and current_user.role == "super_admin":
+
+            # Super Admin can access all courses.
+            if status_filter:
+                query = query.filter(
+                    func.lower(Course.status) == status_filter.strip().lower()
+                )
+
+        elif current_user and current_user.role == "instructor":
+
+            # Instructors can see all published courses
+            # and their own unpublished courses.
+            query = query.filter(
+                or_(
+                    func.lower(Course.status) == CourseStatus.PUBLISHED,
+                    Course.instructor_id == current_user.id
+                )
+            )
+
+            if status_filter:
+                query = query.filter(
+                    func.lower(Course.status) == status_filter.strip().lower()
+                )
+
+        else:
+
+            # Anonymous users, learners, legacy admins,
+            # and other roles can only see published courses.
+            query = query.filter(
+                func.lower(Course.status) == CourseStatus.PUBLISHED
+            )
 
         if search:
             term = f"%{search.strip().lower()}%"
+
             query = query.filter(
                 or_(
                     func.lower(Course.title).like(term),
@@ -80,10 +137,18 @@ class CourseService:
                 )
             )
 
-        courses = query.order_by(Course.created_at.desc()).offset(skip).limit(limit).all()
+        courses = (
+            query
+            .order_by(Course.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
         if current_user is None or current_user.role == "learner":
-            for c in courses:
-                c.review_feedback = None
+            for course in courses:
+                course.review_feedback = None
+
         return courses
 
     def create_course(self, db: Session, course_in: CourseCreate, current_user: User) -> Course:

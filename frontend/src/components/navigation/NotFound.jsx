@@ -3,10 +3,18 @@ import { Link } from 'react-router-dom';
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center text-center p-4">
-      <h1 className="text-4xl font-bold text-gray-900">404</h1>
-      <p className="text-gray-600 mt-2">Page Not Found</p>
-      <Link to="/" className="mt-4 text-blue-600 hover:underline">Return Home</Link>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-mocha px-4 text-center">
+      <p className="font-serif text-6xl font-semibold text-burgundy">404</p>
+      <h1 className="mt-4 text-xl font-semibold text-brown-soft">We couldn't find that page</h1>
+      <p className="mt-2 max-w-sm text-sm text-brown-muted">The link may be broken, or the page may have moved.</p>
+      <div className="mt-6 flex gap-3">
+        <Link to="/" className="btn-primary">
+          Go home
+        </Link>
+        <Link to="/courses" className="btn-secondary">
+          Browse courses
+        </Link>
+      </div>
     </div>
   );
 }

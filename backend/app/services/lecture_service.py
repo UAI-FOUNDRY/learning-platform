@@ -184,7 +184,8 @@ class LectureService:
         if lecture_in.title is not None:
             lecture.title = lecture_in.title.strip()
 
-        if lecture_in.content_url is not None:
+        # Sent explicitly (even as "" / null) means set it; that is how a link gets removed.
+        if "content_url" in lecture_in.model_fields_set:
             lecture.content_url = lecture_in.content_url.strip() if lecture_in.content_url else None
         if lecture_in.is_preview is not None:
             lecture.is_preview = lecture_in.is_preview

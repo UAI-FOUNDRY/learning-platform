@@ -15,6 +15,7 @@ from app.schemas.assignment import (
     SubmissionCreate,
     SubmissionGrade,
     SubmissionResponse,
+    SubmissionDetailResponse,
 )
 from app.services.assignment_service import assignment_service
 
@@ -289,11 +290,11 @@ def get_my_submission(
 
 @router.get(
     "/{assignment_id}/submissions",
-    response_model=List[SubmissionResponse],
+    response_model=List[SubmissionDetailResponse],
 )
 @router.get(
     "/{assignment_id}/submissions/",
-    response_model=List[SubmissionResponse],
+    response_model=List[SubmissionDetailResponse],
     include_in_schema=False,
 )
 def list_assignment_submissions(
@@ -305,7 +306,14 @@ def list_assignment_submissions(
     Lists all learner submissions for an assignment.
     Accessible to course owner instructors and admins.
     """
-    return assignment_service.list_submissions_for_assignment(db, assignment_id, current_user)
+    submissions = assignment_service.list_submissions_for_assignment(db, assignment_id, current_user)
+    # Include who submitted, so graders don't have to look learners up one by one.
+    return [
+        SubmissionDetailResponse.model_validate(sub).model_copy(
+            update={"user_name": sub.user.full_name if sub.user else None, "user_email": sub.user.email if sub.user else None}
+        )
+        for sub in submissions
+    ]
 
 
 @router.get(

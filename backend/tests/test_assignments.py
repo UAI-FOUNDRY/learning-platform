@@ -1432,3 +1432,38 @@ def test_api_standalone_submission_retrieval(client, db_session):
     )
     assert res_nested.status_code == 200
     assert res_nested.json()["id"] == sub.id
+
+
+def test_submission_list_shows_who_submitted(client, db_session):
+    """Graders see the learner's name and email next to each submission."""
+    from app.models.assignment import Assignment
+    from app.models.category import Category
+    from app.models.course import Course
+    from app.models.enrollment import Enrollment
+    from app.models.section import Section
+    from app.models.submission import Submission
+    from app.models.user import User
+    from app.utils.security import create_access_token
+
+    instructor = User(email="grader_inst@platform.com", full_name="Grader", role="instructor", hashed_password="x")
+    learner = User(email="named_learner@platform.com", full_name="Named Learner", role="learner", hashed_password="x")
+    category = Category(name="Grading Cat", slug="grading-cat")
+    db_session.add_all([instructor, learner, category])
+    db_session.commit()
+    course = Course(title="Graded", category_id=category.id, instructor_id=instructor.id, status="published")
+    db_session.add(course)
+    db_session.commit()
+    section = Section(course_id=course.id, title="S1", order_index=0)
+    db_session.add(section)
+    db_session.commit()
+    assignment = Assignment(section_id=section.id, title="Essay")
+    db_session.add_all([assignment, Enrollment(user_id=learner.id, course_id=course.id, status="ACTIVE")])
+    db_session.commit()
+    db_session.add(Submission(assignment_id=assignment.id, user_id=learner.id, submission_url="https://example.com/essay"))
+    db_session.commit()
+
+    token = create_access_token({"sub": instructor.id, "role": "instructor"})
+    response = client.get(f"/api/v1/assignments/{assignment.id}/submissions", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    [row] = response.json()
+    assert row["user_name"] == "Named Learner" and row["user_email"] == "named_learner@platform.com"

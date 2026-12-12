@@ -28,7 +28,11 @@ class EmailService:
             if backend == "memory":
                 self.outbox.append({"to": to, "subject": subject, "body": body})
                 return True
-            if backend == "smtp" and settings.SMTP_HOST:
+            if backend == "smtp" and not settings.SMTP_HOST:
+                # Don't pretend it worked: nothing would reach the user's inbox.
+                logger.error("EMAIL_BACKEND=smtp but SMTP_HOST is empty; email to %s (%s) was NOT sent", to, subject)
+                return False
+            if backend == "smtp":
                 msg = EmailMessage()
                 msg["From"], msg["To"], msg["Subject"] = settings.EMAIL_FROM, to, subject
                 msg.set_content(body)
@@ -45,7 +49,10 @@ class EmailService:
                         smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
                     smtp.send_message(msg)
                 return True
-            logger.warning("EMAIL (console) to=%s subject=%s\n%s", to, subject, body)
+            logger.warning(
+                "EMAIL NOT SENT (EMAIL_BACKEND=console, development only). Set EMAIL_BACKEND=smtp to deliver it.\n"
+                "to=%s subject=%s\n%s", to, subject, body,
+            )
             return True
         except Exception:  # pragma: no cover - network failures
             logger.exception("Could not send email to %s", to)

@@ -305,3 +305,33 @@ def test_19_existing_course_deletion_protection_still_works(client, db_session):
     del_course_resp = client.delete(f"/api/v1/courses/{course.id}", headers=auth_header(admin))
     assert del_course_resp.status_code == 409
     assert "enrolled" in del_course_resp.json()["detail"].lower()
+
+
+def test_re_enrolling_in_a_completed_course_keeps_the_completion(client, db_session):
+    """Clicking Enroll again on a finished course must not wipe its completed state."""
+    from datetime import datetime
+    from app.models.category import Category
+    from app.models.course import Course
+    from app.models.enrollment import Enrollment
+    from app.models.user import User
+    from app.utils.security import create_access_token
+
+    learner = User(email="done_learner@platform.com", full_name="Done", role="learner", hashed_password="x")
+    instructor = User(email="done_inst@platform.com", full_name="Inst", role="instructor", hashed_password="x")
+    category = Category(name="Done Cat", slug="done-cat")
+    db_session.add_all([learner, instructor, category])
+    db_session.commit()
+    course = Course(title="Finished", category_id=category.id, instructor_id=instructor.id, status="published")
+    db_session.add(course)
+    db_session.commit()
+    finished_at = datetime(2026, 1, 2, 3, 4, 5)
+    enrollment = Enrollment(user_id=learner.id, course_id=course.id, status="COMPLETED", completed_at=finished_at)
+    db_session.add(enrollment)
+    db_session.commit()
+
+    token = create_access_token({"sub": learner.id, "role": "learner"})
+    response = client.post(f"/api/v1/courses/{course.id}/enroll", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 409
+
+    db_session.refresh(enrollment)
+    assert enrollment.status == "COMPLETED" and enrollment.completed_at == finished_at

@@ -1,9 +1,11 @@
 from typing import List, Union, Optional
 from fastapi import APIRouter, Depends, status, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.user import User
+from app.models.question import Question
 from app.api.deps import get_current_user, require_role
 from app.schemas.common import MessageResponse
 from app.schemas.quiz import (
@@ -68,10 +70,20 @@ def list_quizzes_for_section(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Lists all quizzes for a section.
+    Lists all quizzes for a section, each with its number of questions.
     Accessible to enrolled learners, course owner instructors, and super admins.
     """
-    return quiz_service.list_quizzes_for_section(db, section_id, current_user)
+    quizzes = quiz_service.list_quizzes_for_section(db, section_id, current_user)
+    counts = dict(
+        db.query(Question.quiz_id, func.count(Question.id))
+        .filter(Question.quiz_id.in_([q.id for q in quizzes]))
+        .group_by(Question.quiz_id)
+        .all()
+    ) if quizzes else {}
+    return [
+        QuizResponse.model_validate(q).model_copy(update={"question_count": int(counts.get(q.id, 0))})
+        for q in quizzes
+    ]
 
 
 @section_quizzes_router.put(

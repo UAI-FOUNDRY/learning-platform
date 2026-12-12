@@ -1,81 +1,53 @@
+/**
+ * Super Admin tools, all backed by the FastAPI endpoints.
+ * Course approvals live in courseService (getPendingCourses, approveCourse, ...).
+ */
 import { apiClient } from './api';
-export * from '../utils/courseReviews';
+import { listFrom, normalizeCourse } from '../utils/course';
+
+const enc = encodeURIComponent;
 
 export const adminService = {
-  /**
-   * Lists courses currently awaiting Super Admin review.
-   * Endpoint: GET /api/v1/admin/courses/pending
-   */
-  getApprovalsQueue: (params = {}) => apiClient('/admin/courses/pending', { params }),
-
-  /**
-   * Approves a course and publishes it.
-   * Endpoint: POST /api/v1/admin/courses/{courseId}/approve
-   */
-  approveCourse: (courseId) => apiClient(`/admin/courses/${courseId}/approve`, { method: 'POST' }),
-
-  /**
-   * Requests changes on a pending course with feedback notes.
-   * Endpoint: POST /api/v1/admin/courses/{courseId}/request-changes
-   */
-  requestChanges: (courseId, feedback) =>
-    apiClient(`/admin/courses/${courseId}/request-changes`, {
-      method: 'POST',
-      body: { feedback: feedback || 'Please revise the course content.' }
-    }),
-
-  /**
-   * Rejects a pending course with a justification reason.
-   * Endpoint: POST /api/v1/admin/courses/{courseId}/reject
-   */
-  rejectCourse: (courseId, reason) =>
-    apiClient(`/admin/courses/${courseId}/reject`, {
-      method: 'POST',
-      body: { reason: reason || 'Course does not meet platform criteria.' }
-    }),
-
-  /**
-   * Unified review handler supporting existing frontend components.
-   * Dispatches to the appropriate backend endpoint based on decision type.
-   */
-  reviewCourse: async (courseId, reviewData) => {
-    const decision = reviewData.decision;
-    if (decision === 'Approved' || decision === 'approve') {
-      return adminService.approveCourse(courseId);
-    }
-    if (decision === 'Changes Requested' || decision === 'request_changes') {
-      return adminService.requestChanges(courseId, reviewData.comments || reviewData.feedback);
-    }
-    return adminService.rejectCourse(courseId, reviewData.comments || reviewData.reason);
-  },
-
-  /**
-   * Retrieves full approval history timeline for a course.
-   * Endpoint: GET /api/v1/courses/{courseId}/approval-history
-   */
-  getApprovalHistory: (courseId) => apiClient(`/courses/${courseId}/approval-history`),
-
-  /**
-   * Retrieves high-level counts and metrics for Super Admin dashboard overview.
-   * Endpoint: GET /api/v1/admin/overview
-   */
+  // ------------------------------------------------------------- overview
   getOverview: () => apiClient('/admin/overview'),
+  getPlatformAnalytics: (days = 30) => apiClient('/analytics/platform', { params: { days } }),
+  getInstructorAnalytics: (instructorId, days = 30) =>
+    apiClient('/analytics/instructor', { params: { instructor_id: instructorId, days } }),
+  getCourseAnalytics: (courseId, days = 30) => apiClient(`/analytics/courses/${enc(courseId)}`, { params: { days } }),
 
-  /**
-   * Retrieves administrative audit logs.
-   * Endpoint: GET /api/v1/admin/audit-logs
-   */
-  getAuditLogs: (params = {}) => apiClient('/admin/audit-logs', { params }),
+  // -------------------------------------------------------------- courses
+  async getCourses(params = {}) {
+    const data = await apiClient('/courses', { params: { limit: 100, ...params } });
+    return listFrom(data, 'courses').map(normalizeCourse);
+  },
+  deleteCourse: (id) => apiClient(`/courses/${enc(id)}`, { method: 'DELETE' }),
 
-  /**
-   * Retrieves user login attempt security logs.
-   * Endpoint: GET /api/v1/admin/login-history
-   */
-  getLoginHistory: (params = {}) => apiClient('/admin/login-history', { params }),
+  // ---------------------------------------------------------------- users
+  /** -> { users, total, page, limit, total_pages } */
+  getUsers: (params = {}) => apiClient('/users', { params }),
+  getUser: (id) => apiClient(`/users/${enc(id)}`),
+  updateUser: (id, data) => apiClient(`/users/${enc(id)}`, { method: 'PUT', body: data }),
+  deleteUser: (id) => apiClient(`/users/${enc(id)}`, { method: 'DELETE' }),
 
-  /**
-   * Retrieves system configuration status (email backend, storage backend).
-   * Endpoint: GET /api/v1/admin/system
-   */
-  getSystemStatus: () => apiClient('/admin/system')
+  // ----------------------------------------------------------- categories
+  getCategories: () => apiClient('/categories').then((d) => listFrom(d, 'categories')),
+  createCategory: (data) => apiClient('/categories', { body: data }),
+  updateCategory: (id, data) => apiClient(`/categories/${enc(id)}`, { method: 'PUT', body: data }),
+  deleteCategory: (id) => apiClient(`/categories/${enc(id)}`, { method: 'DELETE' }),
+
+  // ------------------------------------------------------------ moderation
+  getContentReports: (params = {}) => apiClient('/reports', { params }).then(listFrom),
+  resolveContentReport: (id, data) => apiClient(`/reports/${enc(id)}`, { method: 'PATCH', body: data }),
+  getReviews: (params = {}) => apiClient('/reviews', { params }).then(listFrom),
+  moderateReview: (id, status) => apiClient(`/reviews/${enc(id)}/moderate`, { method: 'PATCH', body: { status } }),
+
+  // ------------------------------------------------------------ audit trail
+  getAuditLogs: (params = {}) => apiClient('/admin/audit-logs', { params }).then(listFrom),
+  getLoginHistory: (params = {}) => apiClient('/admin/login-history', { params }).then(listFrom),
+
+  // -------------------------------------------------------------- settings
+  getSettings: (category) => apiClient('/settings', { params: { category } }).then(listFrom),
+  updateSettings: (values) => apiClient('/settings', { method: 'PUT', body: { values } }),
+  getSystemStatus: () => apiClient('/admin/system'),
+  sendTestEmail: () => apiClient('/admin/email/test', { method: 'POST' }),
 };

@@ -40,7 +40,8 @@ class EnrollmentService:
             .first()
         )
         if existing:
-            if existing.status == "ACTIVE":
+            # A completed enrollment must not be reset (that would wipe the completion date).
+            if existing.status in ("ACTIVE", "COMPLETED"):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Already enrolled in this course"

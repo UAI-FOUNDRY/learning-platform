@@ -1,54 +1,57 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 
+const COLUMNS = [
+  {
+    title: 'Learn',
+    links: [
+      { to: '/courses', label: 'Browse courses' },
+      { to: '/register', label: 'Create an account' },
+      { to: '/login', label: 'Sign in' },
+    ],
+  },
+  {
+    title: 'Teach',
+    links: [
+      { to: '/register?role=instructor', label: 'Become an instructor' },
+      { to: '/instructor/login', label: 'Instructor sign in' },
+    ],
+  },
+  {
+    title: 'LearnSpace',
+    links: [
+      { to: '/about', label: 'About' },
+      { to: '/contact', label: 'Contact' },
+    ],
+  },
+];
+
 export default function Footer() {
   return (
-    <footer className="border-t border-cosmic/30 bg-[#3A151A] py-12 px-4 sm:px-6 lg:px-8 text-mocha">
-      <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-burgundy flex items-center justify-center text-mocha shadow-warm-sm border border-cosmic/40">
-            <svg
-              className="w-4 h-4 text-mocha stroke-[2.2]"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-              />
-            </svg>
-          </div>
-          <span className="font-serif font-bold text-mocha text-base">
-            Learn<span className="text-cosmic-light italic ml-0.5">Space</span>
-          </span>
+    <footer className="border-t border-mocha-border bg-mocha-card">
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_repeat(3,1fr)] lg:px-8">
+        <div>
+          <p className="font-serif text-lg font-semibold text-brown-soft">LearnSpace</p>
+          <p className="mt-2 max-w-xs text-sm text-brown-muted">Courses, practice and certificates in one place.</p>
         </div>
-
-        {/* Navigation Links */}
-        <nav aria-label="Footer Navigation" className="flex flex-wrap items-center justify-center gap-6 text-sm">
-          <Link to="/" className="text-mocha/80 hover:text-white transition-colors">
-            Home
-          </Link>
-          <Link to="/courses" className="text-mocha/80 hover:text-white transition-colors">
-            Explore Courses
-          </Link>
-          <Link to="/about" className="text-mocha/80 hover:text-white transition-colors">
-            About
-          </Link>
-          <Link to="/contact" className="text-mocha/80 hover:text-white transition-colors">
-            Contact
-          </Link>
-          <Link to="/login" className="text-mocha/80 hover:text-white transition-colors">
-            Sign In
-          </Link>
-        </nav>
-
-        {/* Copyright */}
-        <p className="text-xs text-cosmic text-center md:text-right">
-          &copy; {new Date().getFullYear()} LearnSpace. All rights reserved.
+        {COLUMNS.map((column) => (
+          <div key={column.title}>
+            <p className="text-sm font-semibold text-brown-soft">{column.title}</p>
+            <ul className="mt-3 space-y-2">
+              {column.links.map((link) => (
+                <li key={link.to}>
+                  <Link to={link.to} className="text-sm text-brown-muted hover:text-burgundy">
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-mocha-border">
+        <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-brown-muted sm:px-6 lg:px-8">
+          © {new Date().getFullYear()} LearnSpace
         </p>
       </div>
     </footer>

@@ -43,6 +43,9 @@ PUBLIC = {
     ("GET", f"{API}/files/{{kind}}/{{path:path}}"),
     ("GET", f"{API}/courses"),
     ("GET", f"{API}/courses/{{course_id}}"),
+    # Course outline (titles only; video URLs stay hidden unless enrolled or free preview)
+    ("GET", f"{API}/courses/{{course_id}}/sections"),
+    ("GET", f"{API}/sections/{{section_id}}/lectures"),
 }
 
 

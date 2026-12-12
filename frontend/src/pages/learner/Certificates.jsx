@@ -1,130 +1,124 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
 import { learnerService } from '../../services/learnerService';
-import CertificateModal from '../../components/learner/CertificateModal';
+import PageContainer from '../../components/layout/PageContainer';
+import Button from '../../components/common/Button';
+import Card from '../../components/common/Card';
+import Badge from '../../components/common/Badge';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import Icon from '../../components/common/Icon';
+import { formatDate } from '../../utils/formatDate';
 
-export default function Certificates() {
-  const [certificates, setCertificates] = useState(() => learnerService.getCertificates());
-  const [selectedCertificate, setSelectedCertificate] = useState(null);
+function CertificateCard({ certificate }) {
+  const [downloading, setDownloading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
+  const verifyUrl = `${window.location.origin}/verify/${certificate.verification_code}`;
+  const revoked = certificate.status === 'revoked';
 
-  useEffect(() => {
-    return learnerService.subscribe((state) => {
-      setCertificates(state.certificates || []);
-    });
-  }, []);
+  const download = async () => {
+    setDownloading(true);
+    setError('');
+    try {
+      const blob = await learnerService.downloadCertificatePdf(certificate.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `certificate-${(certificate.course_title || 'course').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(verifyUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy. The link is: ' + verifyUrl);
+    }
+  };
 
   return (
-    <div className="space-y-6 animate-fade-in font-sans">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#B6AA9A]/60 pb-5">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#211E1A] tracking-tight">
-            Certified Credentials
-          </h1>
-          <p className="text-xs sm:text-sm text-[#514940] mt-1">
-            Official verifiable credentials issued upon 100% completion of course lectures and assessments.
-          </p>
-        </div>
-
-        <div className="px-4 py-2 rounded-xl bg-white border border-[#B6AA9A] text-xs font-bold text-[#211E1A] shadow-2xs">
-          Total Credentials Earned: <span className="text-[#D92D2D] font-black">{certificates.length}</span>
-        </div>
+    <Card className="flex flex-col">
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+          <Icon name="award" />
+        </span>
+        {revoked ? <Badge tone="danger">Revoked</Badge> : <Badge tone="success">Valid</Badge>}
       </div>
+      <h2 className="mt-4 font-semibold leading-snug text-brown-soft">{certificate.course_title}</h2>
+      <p className="mt-1 text-sm text-brown-muted">
+        Issued {formatDate(certificate.issued_at, { year: 'numeric', month: 'long', day: 'numeric' })}
+      </p>
+      <p className="mt-3 font-mono text-xs text-brown-muted">ID {certificate.verification_code}</p>
+      {revoked && certificate.revoked_reason && (
+        <p className="mt-2 text-xs text-red-700">{certificate.revoked_reason}</p>
+      )}
+      {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+      <div className="mt-auto flex flex-wrap gap-2 pt-5">
+        <Button size="sm" onClick={download} loading={downloading} disabled={revoked}>
+          <Icon name="download" className="h-4 w-4" /> PDF
+        </Button>
+        <Button size="sm" variant="secondary" onClick={copy} disabled={revoked}>
+          <Icon name="link" className="h-4 w-4" /> {copied ? 'Copied' : 'Copy verify link'}
+        </Button>
+      </div>
+    </Card>
+  );
+}
 
-      {/* Certificates Gallery */}
-      {certificates.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {certificates.map((cert) => (
-            <div
-              key={cert.id}
-              className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm hover-lift flex flex-col justify-between space-y-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center text-xl shadow-2xs">
-                    🏆
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                    {cert.status || 'Verified'}
-                  </span>
-                </div>
+export default function Certificates() {
+  const [certificates, setCertificates] = useState(null);
+  const [error, setError] = useState('');
 
-                <div>
-                  <h3 className="font-black text-base text-[#211E1A] line-clamp-2">
-                    {cert.courseTitle}
-                  </h3>
-                  <p className="text-xs text-[#71675D] mt-1">
-                    Instructed by {cert.instructor}
-                  </p>
-                </div>
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setCertificates(await learnerService.getCertificates());
+    } catch (err) {
+      setError(err.message);
+      setCertificates([]);
+    }
+  }, []);
 
-                <div className="p-3 bg-[#EAE3DA]/50 rounded-xl border border-[#B6AA9A]/60 text-xs space-y-1">
-                  <div className="flex justify-between font-mono text-[11px] text-[#211E1A]">
-                    <span className="text-[#71675D]">ID:</span>
-                    <span className="font-bold">{cert.certificateNumber}</span>
-                  </div>
-                  <div className="flex justify-between text-[11px] text-[#211E1A]">
-                    <span className="text-[#71675D]">Date:</span>
-                    <span className="font-bold">{cert.issueDate}</span>
-                  </div>
-                </div>
-              </div>
+  useEffect(() => {
+    load();
+  }, [load]);
 
-              <div className="pt-2 border-t border-[#B6AA9A]/50 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCertificate(cert)}
-                  className="flex-1 py-2.5 px-3 bg-[#211E1A] hover:bg-black text-white rounded-xl text-xs font-black transition-colors shadow-2xs text-center"
-                >
-                  View Credential 👁️
-                </button>
+  if (certificates === null) return <Loader fullPage />;
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(cert.verificationUrl || `https://learnspace.org/verify/${cert.id}`);
-                    alert('Verification link copied to clipboard!');
-                  }}
-                  className="p-2.5 bg-[#EAE3DA] hover:bg-[#D6D0C8] border border-[#B6AA9A] rounded-xl text-xs font-bold text-[#211E1A]"
-                  title="Copy verification link"
-                >
-                  🔗
-                </button>
-              </div>
-            </div>
+  return (
+    <PageContainer title="Certificates" subtitle="Certificates are issued automatically when you finish a course.">
+      <ErrorMessage message={error} onRetry={load} />
+      {certificates.length === 0 && !error ? (
+        <Card>
+          <EmptyState
+            icon={<Icon name="award" />}
+            title="No certificates yet"
+            description="Finish every lecture in a course to earn its certificate."
+            action={
+              <Button to="/learner/my-learning" variant="secondary">
+                Go to my learning
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {certificates.map((c) => (
+            <CertificateCard key={c.id} certificate={c} />
           ))}
         </div>
-      ) : (
-        /* Empty State */
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-12 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#EAE3DA] text-[#211E1A] mx-auto flex items-center justify-center text-3xl">
-            🏆
-          </div>
-          <h3 className="text-lg font-black text-[#211E1A]">
-            No Certificates Earned Yet
-          </h3>
-          <p className="text-xs text-[#514940] max-w-sm mx-auto">
-            Complete all modules, lectures, and coding challenges in an enrolled course to automatically unlock your verified certificate.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/learner/my-learning"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D92D2D] hover:bg-[#B91C1C] text-white text-xs font-black transition-colors shadow-sm"
-            >
-              <span>Continue My Courses</span>
-              <span>→</span>
-            </Link>
-          </div>
-        </div>
       )}
-
-      {/* Formal Certificate Modal */}
-      {selectedCertificate && (
-        <CertificateModal
-          certificate={selectedCertificate}
-          onClose={() => setSelectedCertificate(null)}
-        />
-      )}
-    </div>
+    </PageContainer>
   );
 }

@@ -22,41 +22,34 @@ class CourseService:
         return db.query(Course).filter(Course.id == course_id).first()
 
     def get_course(self, db: Session, course_id: str, current_user: Optional[User] = None) -> Course:
-     course = self.get_by_id(db, course_id)
+        course = self.get_by_id(db, course_id)
+        if not course:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
 
-     if not course:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Course not found"
-        )
-
-    # Published courses are accessible to everyone.
-     if course.status.lower() != CourseStatus.PUBLISHED:
-
-        # Super Admin can access all courses.
-        if current_user and current_user.role == "super_admin":
-            pass
-
-        # Instructors can access only their own unpublished courses.
-        elif (
-            current_user
-            and current_user.role == "instructor"
-            and course.instructor_id == current_user.id
-        ):
-            pass
-
-        # Everyone else is denied access.
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Course not found"
+        # Unpublished courses are visible only to Super Admins and the owning instructor.
+        # 404 (not 403) so drafts do not leak.
+        if course.status.lower() != CourseStatus.PUBLISHED:
+            is_admin = current_user is not None and current_user.role == "super_admin"
+            is_owner = (
+                current_user is not None
+                and current_user.role == "instructor"
+                and course.instructor_id == current_user.id
             )
+            if not (is_admin or is_owner):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
 
-    # Hide review feedback from anonymous users and learners.
-     if current_user is None or current_user.role == "learner":
-        course.review_feedback = None
+        # Review feedback is only for the instructor and admins.
+        if current_user is None or current_user.role == "learner":
+            course.review_feedback = None
 
-     return course
+        return course
+
+    def _get_for_management(self, db: Session, course_id: str) -> Course:
+        """Load a course for update/delete; ownership is checked by the caller (403, not 404)."""
+        course = self.get_by_id(db, course_id)
+        if not course:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+        return course
 
     def list_courses(
         self,
@@ -219,14 +212,7 @@ class CourseService:
         course_in: CourseUpdate,
         current_user: User
     ) -> Course:
-        course = self.get_course(db, course_id, current_user)
-
-        # Check review lock: Block instructor modifications when course is pending review
-        if course.status.lower() == CourseStatus.PENDING_REVIEW and current_user.role == "instructor":
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Cannot edit course while it is pending review"
-            )
+        course = self._get_for_management(db, course_id)
 
         # Permissions and ownership check
         if current_user.role == "learner":
@@ -259,6 +245,13 @@ class CourseService:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions to update course"
+            )
+
+        # Review lock: block instructor modifications when course is pending review
+        if course.status.lower() == CourseStatus.PENDING_REVIEW and current_user.role == "instructor":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot edit course while it is pending review"
             )
 
         course_policy.apply_published_edit_policy(db, course, current_user)
@@ -306,7 +299,7 @@ class CourseService:
         return course_policy.reopen_for_editing(db, course, current_user)
 
     def delete_course(self, db: Session, course_id: str, current_user: User) -> None:
-        course = self.get_course(db, course_id, current_user)
+        course = self._get_for_management(db, course_id)
 
         # Permissions and ownership check
         if current_user.role == "learner":

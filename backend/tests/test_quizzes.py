@@ -1508,3 +1508,36 @@ def test_api_invalid_request_bodies_and_errors(client, db_session):
     )
     assert res_conflict.status_code == 409
     assert "attempts exist" in res_conflict.json()["detail"].lower()
+
+
+def test_section_quiz_list_reports_question_counts(client, db_session):
+    """The curriculum builder shows how many questions each quiz has."""
+    from app.models.category import Category
+    from app.models.course import Course
+    from app.models.question import Question
+    from app.models.quiz import Quiz
+    from app.models.section import Section
+    from app.models.user import User
+    from app.utils.security import create_access_token
+
+    instructor = User(email="count_inst@platform.com", full_name="Counter", role="instructor", hashed_password="x")
+    category = Category(name="Count Cat", slug="count-cat")
+    db_session.add_all([instructor, category])
+    db_session.commit()
+    course = Course(title="Counted", category_id=category.id, instructor_id=instructor.id, status="draft")
+    db_session.add(course)
+    db_session.commit()
+    section = Section(course_id=course.id, title="S", order_index=0)
+    db_session.add(section)
+    db_session.commit()
+    full, empty = Quiz(section_id=section.id, title="Full"), Quiz(section_id=section.id, title="Empty")
+    db_session.add_all([full, empty])
+    db_session.commit()
+    db_session.add_all([
+        Question(quiz_id=full.id, prompt=f"Q{i}", options=["a", "b"], correct_option="a") for i in range(3)
+    ])
+    db_session.commit()
+
+    token = create_access_token({"sub": instructor.id, "role": "instructor"})
+    rows = client.get(f"/api/v1/sections/{section.id}/quizzes", headers={"Authorization": f"Bearer {token}"}).json()
+    assert {r["title"]: r["question_count"] for r in rows} == {"Full": 3, "Empty": 0}

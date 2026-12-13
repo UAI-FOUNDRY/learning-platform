@@ -25,7 +25,7 @@ client_id / client_secret empty, and click Authorize. Every 🔒 endpoint then s
 - **Certificates**: `/api/v1/certificates`: issuing, public verification, PDF, revocation
 - **Reviews**: `/api/v1/reviews`: ratings, reviews, moderation
 - **Admin**: `/api/v1/admin`: dashboard overview, course approval workflow, audit log, login history
-- **Instructor access requests**: `/api/v1/instructor-requests` (apply, check status) and `/api/v1/admin/instructor-requests` (review queue, approve, reject, email previews). See [instructor-access-requests.md](instructor-access-requests.md). Storage arrives in Stage 2; until then these answer `503`.
+- **Instructor access requests**: `/api/v1/instructor-requests` (apply, check status) and `/api/v1/admin/instructor-requests` (review queue, approve, reject, email previews). See [instructor-access-requests.md](instructor-access-requests.md).
 - **Settings**: `/api/v1/settings`: platform settings (public subset + Super Admin editing)
 - **Notifications / Announcements**: `/api/v1/notifications`, `/api/v1/announcements`
 - **Analytics**: `/api/v1/analytics`: platform, instructor and per-course reporting

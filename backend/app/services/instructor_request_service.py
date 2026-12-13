@@ -1,34 +1,31 @@
-"""Admin-Approved Instructor Access: business rules.
+"""Admin-Approved Instructor Access: business rules and storage.
 
 Lifecycle
 ---------
     applicant submits  ->  pending  ->  approved   (a User with role=instructor is created now)
-                                    ->  rejected   (no User is ever created)
+                                    ->  rejected   (no User is ever created; the applicant may reapply)
 
 No user account of any kind exists before approval, and no token is issued on submission.
+Rows live in `instructor_access_requests` (model: app.models.instructor_access_request,
+migration 0006).
 
-Storage (STAGE 1 vs STAGE 2)
-----------------------------
-All rules below are written against `InstructorRequestRepository`. Stage 1 deliberately ships
-ONLY `NotConnectedRepository`, which raises `InstructorRequestsUnavailable` (HTTP 503) for every
-operation: there is no table yet, and nothing here fakes one. Stage 2 adds the
-`instructor_requests` table + a SQLAlchemy repository and swaps it in with
-`instructor_request_service.use_repository(...)` (or by changing the default below).
-See docs/instructor-access-requests.md for the exact schema needed.
-
-Side effects (emails, Super Admin notifications) run only AFTER `db.commit()` succeeds and
-never raise, so a mail outage can never undo an approval or rejection.
+Transactions: the repository never commits. The service commits once per action, so a user
+row, the request's new status and its audit entry are saved together or not at all.
+Side effects (emails, Super Admin notifications) run only AFTER that commit and never raise,
+so a mail outage can never undo an approval or rejection.
 """
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import List, Optional, Protocol, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.instructor_access_request import InstructorAccessRequest
 from app.models.user import User
 from app.schemas.instructor_request import (
     InstructorRequestCounts,
@@ -57,138 +54,141 @@ APPROVED = InstructorRequestStatus.approved.value
 REJECTED = InstructorRequestStatus.rejected.value
 
 NOTIFICATION_TYPE = "instructor_request"
+SUBMITTED_MESSAGE = (
+    "Request received. A Super Admin will review it, and you will be emailed at this address "
+    "once a decision is made."
+)
+PENDING_LOGIN_MESSAGE = (
+    "Your instructor access request is currently awaiting Super Admin approval. "
+    "You will receive an email once a decision has been made."
+)
+# Submissions allowed from one IP address per hour (platform setting overrides the default).
+RATE_LIMIT_SETTING = "users.instructor_requests_per_hour"
+DEFAULT_REQUESTS_PER_HOUR = 5
 
 
-# ============================================================================ storage contract
-@dataclass
-class InstructorRequestRecord:
-    """What the repository hands back. Mirrors the Stage 2 `instructor_requests` row."""
-    id: str
-    full_name: str
-    email: str
-    password_hash: str
-    qualification: str
-    teaching_experience: str
-    portfolio_url: Optional[str]
-    status: str
-    submitted_at: datetime
-    reviewed_at: Optional[datetime] = None
-    reviewed_by_id: Optional[str] = None
-    rejection_reason: Optional[str] = None
-    can_reapply: bool = True
-    approved_user_id: Optional[str] = None
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-@dataclass
-class NewInstructorRequest:
-    full_name: str
-    email: str
-    password_hash: str
-    qualification: str
-    teaching_experience: str
-    portfolio_url: Optional[str]
+# ============================================================================ storage
+class InstructorRequestRepository:
+    """SQLAlchemy queries for instructor_access_requests. Adds/flushes, never commits."""
 
+    def create(self, db: Session, **fields) -> InstructorAccessRequest:
+        record = InstructorAccessRequest(status=PENDING, requested_at=_now(), **fields)
+        db.add(record)
+        db.flush()
+        return record
 
-class InstructorRequestRepository(Protocol):
-    """Storage operations. Implementations add/flush on `db` but NEVER commit: the service
-    owns the transaction so a request and its audit row are saved together or not at all."""
+    def get(self, db: Session, request_id: str) -> Optional[InstructorAccessRequest]:
+        return db.get(InstructorAccessRequest, request_id)
 
-    def create(self, db: Session, data: NewInstructorRequest) -> InstructorRequestRecord: ...
-    def get(self, db: Session, request_id: str) -> Optional[InstructorRequestRecord]: ...
-    def get_for_update(self, db: Session, request_id: str) -> Optional[InstructorRequestRecord]:
-        """Same as get, but row-locked (SELECT ... FOR UPDATE) so two admins cannot both decide."""
-    def get_pending_by_email(self, db: Session, email: str) -> Optional[InstructorRequestRecord]: ...
-    def get_latest_by_email(self, db: Session, email: str) -> Optional[InstructorRequestRecord]: ...
-    def search(self, db: Session, status: Optional[str], query: Optional[str],
-               offset: int, limit: int) -> Tuple[List[InstructorRequestRecord], int]:
-        """Newest first for approved/rejected; oldest first for pending (review queue order)."""
-    def counts(self, db: Session) -> InstructorRequestCounts: ...
-    def mark_approved(self, db: Session, record: InstructorRequestRecord, reviewer: User,
-                      user_id: str, at: datetime) -> InstructorRequestRecord: ...
-    def mark_rejected(self, db: Session, record: InstructorRequestRecord, reviewer: User,
-                      reason: str, can_reapply: bool, at: datetime) -> InstructorRequestRecord: ...
+    def get_for_update(self, db: Session, request_id: str) -> Optional[InstructorAccessRequest]:
+        """Row-locked read (SELECT ... FOR UPDATE on PostgreSQL): a second admin deciding the
+        same request waits here, then sees it is no longer pending (409)."""
+        return (db.query(InstructorAccessRequest)
+                .filter(InstructorAccessRequest.id == request_id)
+                .with_for_update()
+                .populate_existing()
+                .first())
 
+    def get_pending_by_email(self, db: Session, email: str) -> Optional[InstructorAccessRequest]:
+        return (db.query(InstructorAccessRequest)
+                .filter(func.lower(InstructorAccessRequest.email) == email.lower(),
+                        InstructorAccessRequest.status == PENDING)
+                .first())
 
-class InstructorRequestsUnavailable(HTTPException):
-    """Raised while no storage is connected (Stage 1). Surfaces to clients as HTTP 503."""
+    def get_latest_by_email(self, db: Session, email: str) -> Optional[InstructorAccessRequest]:
+        return (db.query(InstructorAccessRequest)
+                .filter(func.lower(InstructorAccessRequest.email) == email.lower())
+                .order_by(InstructorAccessRequest.requested_at.desc())
+                .first())
 
-    CODE = "instructor_requests_unavailable"
+    def count_recent_from_ip(self, db: Session, ip: str, since: datetime) -> int:
+        return (db.query(func.count(InstructorAccessRequest.id))
+                .filter(InstructorAccessRequest.request_ip == ip,
+                        InstructorAccessRequest.requested_at >= since)
+                .scalar() or 0)
 
-    def __init__(self) -> None:
-        super().__init__(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": self.CODE,
-                "message": "Instructor access requests are not available yet. Please try again later.",
-            },
-        )
+    def search(self, db: Session, status_filter: Optional[str], query: Optional[str],
+               oldest_first: bool, offset: int, limit: int) -> Tuple[List[InstructorAccessRequest], int]:
+        q = db.query(InstructorAccessRequest)
+        if status_filter:
+            q = q.filter(InstructorAccessRequest.status == status_filter)
+        if query:
+            escaped = query.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            q = q.filter(or_(func.lower(InstructorAccessRequest.full_name).like(like, escape="\\"),
+                             func.lower(InstructorAccessRequest.email).like(like, escape="\\")))
+        total = q.count()
+        order = InstructorAccessRequest.requested_at.asc() if oldest_first else InstructorAccessRequest.requested_at.desc()
+        rows = q.order_by(order, InstructorAccessRequest.id).offset(offset).limit(limit).all()
+        return rows, total
 
-
-class NotConnectedRepository:
-    """Stage 1 storage: refuses every operation honestly instead of pretending to save."""
-
-    def _unavailable(self, *_args, **_kwargs):
-        raise InstructorRequestsUnavailable()
-
-    create = get = get_for_update = get_pending_by_email = get_latest_by_email = _unavailable
-    search = counts = mark_approved = mark_rejected = _unavailable
+    def counts(self, db: Session) -> InstructorRequestCounts:
+        rows = (db.query(InstructorAccessRequest.status, func.count(InstructorAccessRequest.id))
+                .group_by(InstructorAccessRequest.status).all())
+        found = dict(rows)
+        return InstructorRequestCounts(**{s: int(found.get(s, 0)) for s in (PENDING, APPROVED, REJECTED)})
 
 
 # ============================================================================ service
 class InstructorRequestService:
     def __init__(self, repository: Optional[InstructorRequestRepository] = None) -> None:
-        self.repo: InstructorRequestRepository = repository or NotConnectedRepository()
-
-    def use_repository(self, repository: InstructorRequestRepository) -> None:
-        self.repo = repository
-
-    @property
-    def is_connected(self) -> bool:
-        return not isinstance(self.repo, NotConnectedRepository)
+        self.repo = repository or InstructorRequestRepository()
 
     # ------------------------------------------------------------------ public
-    def submit(self, db: Session, data: InstructorRequestCreate) -> InstructorRequestSubmitted:
+    def submit(self, db: Session, data: InstructorRequestCreate,
+               ip: Optional[str] = None) -> InstructorRequestSubmitted:
         if not get_setting(db, "users.allow_public_registration", True):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Public registration is currently disabled")
         if not get_setting(db, "users.allow_instructor_self_signup", True):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Instructor accounts are created by an administrator")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Instructor applications are currently closed")
+        self._check_rate_limit(db, ip)
         auth_service.check_new_password(db, data.password)  # admin-configurable minimum -> 422
 
         if auth_service.get_user_by_email(db, data.email):
-            raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Sign in instead.")
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "An account with this email already exists. Please sign in instead.")
         if self.repo.get_pending_by_email(db, data.email):
             raise HTTPException(status.HTTP_409_CONFLICT,
-                                "A request for this email is already awaiting review.")
+                                "A request for this email is already awaiting review. "
+                                "You will be emailed once a decision is made.")
         latest = self.repo.get_latest_by_email(db, data.email)
-        if latest and latest.status == REJECTED and not latest.can_reapply:
+        if latest is not None and latest.status == REJECTED and not latest.can_reapply:
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 "This email cannot submit another instructor request.")
 
         try:
-            record = self.repo.create(db, NewInstructorRequest(
+            record = self.repo.create(
+                db,
                 full_name=data.full_name,
                 email=data.email,
                 password_hash=get_password_hash(data.password),
                 qualification=data.qualification,
                 teaching_experience=data.teaching_experience,
                 portfolio_url=str(data.portfolio_url) if data.portfolio_url else None,
-            ))
+                request_ip=(ip or None) and ip[:45],
+            )
             audit_service.log(db, None, "instructor_request.submitted", "instructor_request", record.id,
                               {"email": record.email})
             db.commit()
-        except HTTPException:
+        except IntegrityError:
+            # Two submissions for the same email at the same moment: the partial unique
+            # index lets exactly one through.
             db.rollback()
-            raise
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "A request for this email is already awaiting review.")
         except Exception:
             db.rollback()
-            # Stage 2: a unique-index race on (email WHERE status='pending') lands here.
-            logger.exception("Could not save instructor request for %s", data.email)
+            logger.exception("Could not save instructor request")
             raise
 
         # ---- after commit: best effort only
         self.send_instructor_request_received(record)
         self.notify_super_admin_new_instructor_request(db, record)
-        return InstructorRequestSubmitted(request_id=record.id)
+        return InstructorRequestSubmitted(request_id=record.id, status=PENDING, message=SUBMITTED_MESSAGE)
 
     def public_status(self, db: Session, email: str, password: str) -> InstructorRequestPublicStatus:
         """Status for the applicant. Wrong password and unknown email look identical (404)."""
@@ -204,41 +204,41 @@ class InstructorRequestService:
         )
 
     def login_block(self, db: Session, email: str, password: str) -> Optional[dict]:
-        """Called by /auth/login when no user matched. Returns an explanation for a pending or
-        rejected applicant who typed the right password, else None (caller keeps its generic 401).
-
-        Never raises: without storage (Stage 1) or on any error, login behaves exactly as before.
-        """
+        """Called by /auth/login when NO user matched the email. Returns an explanation for a
+        pending or rejected applicant who typed the right password; otherwise None, and the
+        caller keeps its generic 401. Never raises: on any error login behaves as before."""
         try:
             record = self.repo.get_latest_by_email(db, email)
-        except InstructorRequestsUnavailable:
-            return None
         except Exception:
             logger.exception("Instructor request lookup failed during login")
+            db.rollback()
             return None
         if record is None or record.status == APPROVED or not verify_password(password, record.password_hash):
             return None
         if record.status == PENDING:
             return {
                 "code": "instructor_request_pending",
-                "message": "Your instructor access request is awaiting review by a Super Admin. "
-                           "You will receive an email once a decision has been made.",
-                "submitted_at": record.submitted_at.isoformat(),
+                "message": PENDING_LOGIN_MESSAGE,
+                "submitted_at": record.submitted_at.isoformat() if record.submitted_at else None,
             }
         return {
             "code": "instructor_request_rejected",
-            "message": "Your instructor access request was not approved.",
+            "message": "Your instructor access request was not approved."
+                       + (" You may submit a new request." if record.can_reapply else ""),
             "rejection_reason": record.rejection_reason,
             "can_reapply": record.can_reapply,
         }
 
     # ------------------------------------------------------------------ super admin
     def list(self, db: Session, status_filter: Optional[str], query: Optional[str],
-             page: int, limit: int) -> InstructorRequestListResponse:
+             page: int, limit: int, sort: Optional[str] = None) -> InstructorRequestListResponse:
         q = (query or "").strip() or None
-        records, total = self.repo.search(db, status_filter, q, (page - 1) * limit, limit)
+        # Default order: the pending queue oldest first, reviewed requests newest first.
+        oldest_first = (sort == "oldest") if sort in ("oldest", "newest") else status_filter == PENDING
+        records, total = self.repo.search(db, status_filter, q, oldest_first, (page - 1) * limit, limit)
+        reviewers = self._reviewers(db, records)
         return InstructorRequestListResponse(
-            items=[self._to_response(db, r) for r in records],
+            items=[self._to_response(r, reviewers) for r in records],
             total=total, page=page, limit=limit,
             total_pages=(total + limit - 1) // limit if total else 0,
         )
@@ -250,70 +250,89 @@ class InstructorRequestService:
         record = self.repo.get(db, request_id)
         if record is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Instructor request not found")
-        return self._to_response(db, record)
+        return self._to_response(record, self._reviewers(db, [record]))
 
     def approve(self, db: Session, request_id: str, admin: User, request=None) -> InstructorRequestDecision:
-        now = datetime.now(timezone.utc)
-        # Checks first (404/409/503 leave the session untouched); the row lock from
+        # Checks before writing: 404/409 leave everything untouched. The row lock taken by
         # get_for_update is held until the commit below.
         record = self._pending_for_update(db, request_id)
         if auth_service.get_user_by_email(db, record.email):
             raise HTTPException(status.HTTP_409_CONFLICT,
-                                "A user with this email already exists; this request cannot be approved.")
+                                "A user with this email already exists, so this request cannot be approved. "
+                                "It has been left pending.")
         try:
-            # The ONLY place an instructor account is created. The applicant's original
-            # password hash is reused, so they sign in with the password they chose.
-            user = User(email=record.email, full_name=record.full_name,
+            # The ONLY place an instructor account is created. The stored hash is reused as-is
+            # (not hashed again), so the applicant signs in with the password they chose.
+            user = User(email=record.email.lower(), full_name=record.full_name,
                         hashed_password=record.password_hash, role="instructor")
+            admin_id = admin.id
             db.add(user)
             db.flush()
-            record = self.repo.mark_approved(db, record, admin, user.id, now)
+            with db.no_autoflush:  # all four fields change together (CHECK constraints)
+                record.reviewed_by_id = admin_id
+                record.reviewed_at = _now()
+                record.approved_user_id = user.id
+                record.status = APPROVED
             audit_service.log(db, admin, "instructor_request.approved", "instructor_request", record.id,
                               {"email": record.email, "user_id": user.id}, request)
             db.commit()
+        except IntegrityError:
+            db.rollback()  # e.g. the email was registered a moment ago (users.email is unique)
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "A user with this email already exists, so this request cannot be approved.")
         except Exception:
             db.rollback()
+            logger.exception("Approving instructor request %s failed; rolled back", request_id)
             raise
 
-        sent = self.send_instructor_approval(record)
+        email_status = self._email_status(self.send_instructor_approval(record))
         return InstructorRequestDecision(
-            request=self._to_response(db, record), email_sent=sent,
-            message="Request approved. The instructor account has been created."
-                    + ("" if sent else " The approval email could not be sent."),
+            request=self._to_response(record, {admin.id: admin}),
+            email_sent=email_status == "sent",
+            email_status=email_status,
+            message="Request approved. The instructor account has been created." + self._email_note(email_status),
         )
 
     def reject(self, db: Session, request_id: str, body: InstructorRequestReject, admin: User,
                request=None) -> InstructorRequestDecision:
-        now = datetime.now(timezone.utc)
         record = self._pending_for_update(db, request_id)
+        admin_id = admin.id
         try:
-            record = self.repo.mark_rejected(db, record, admin, body.reason, body.can_reapply, now)
+            with db.no_autoflush:  # all fields change together (CHECK constraints)
+                record.rejection_reason = body.reason
+                record.can_reapply = body.can_reapply
+                record.reviewed_by_id = admin_id
+                record.reviewed_at = _now()
+                record.status = REJECTED
             audit_service.log(db, admin, "instructor_request.rejected", "instructor_request", record.id,
                               {"email": record.email, "reason": body.reason}, request)
             db.commit()
         except Exception:
             db.rollback()
+            logger.exception("Rejecting instructor request %s failed; rolled back", request_id)
             raise
 
-        sent = self.send_instructor_rejection(record)
+        email_status = self._email_status(self.send_instructor_rejection(record))
         return InstructorRequestDecision(
-            request=self._to_response(db, record), email_sent=sent,
-            message="Request rejected." + ("" if sent else " The rejection email could not be sent."),
+            request=self._to_response(record, {admin.id: admin}),
+            email_sent=email_status == "sent",
+            email_status=email_status,
+            message="Request rejected." + self._email_note(email_status),
         )
 
     # ------------------------------------------------------------------ side effects
     # Each is safe to call after a commit: failures are logged, never raised.
-    def send_instructor_request_received(self, record: InstructorRequestRecord) -> bool:
+    def send_instructor_request_received(self, record: InstructorAccessRequest) -> bool:
         return self._safe_email(email_service.send_instructor_request_received, record.email, record.full_name)
 
-    def send_instructor_approval(self, record: InstructorRequestRecord) -> bool:
+    def send_instructor_approval(self, record: InstructorAccessRequest) -> bool:
         return self._safe_email(email_service.send_instructor_approval, record.email, record.full_name)
 
-    def send_instructor_rejection(self, record: InstructorRequestRecord) -> bool:
+    def send_instructor_rejection(self, record: InstructorAccessRequest) -> bool:
         return self._safe_email(email_service.send_instructor_rejection, record.email, record.full_name,
                                 record.rejection_reason or "", record.can_reapply)
 
-    def notify_super_admin_new_instructor_request(self, db: Session, record: InstructorRequestRecord) -> int:
+    def notify_super_admin_new_instructor_request(self, db: Session, record: InstructorAccessRequest) -> int:
         """In-app notification for every active Super Admin. Returns how many were created."""
         try:
             admin_ids = [u.id for u in db.query(User).filter(User.role == "super_admin").all() if u.is_active]
@@ -330,13 +349,39 @@ class InstructorRequestService:
             return 0
 
     # ------------------------------------------------------------------ helpers
-    def _pending_for_update(self, db: Session, request_id: str) -> InstructorRequestRecord:
+    def _check_rate_limit(self, db: Session, ip: Optional[str]) -> None:
+        if not ip:
+            return
+        limit = int(get_setting(db, RATE_LIMIT_SETTING, DEFAULT_REQUESTS_PER_HOUR) or 0)
+        if limit <= 0:
+            return
+        if self.repo.count_recent_from_ip(db, ip[:45], _now() - timedelta(hours=1)) >= limit:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                "Too many instructor requests from this network. Please try again in an hour.")
+
+    def _pending_for_update(self, db: Session, request_id: str) -> InstructorAccessRequest:
         record = self.repo.get_for_update(db, request_id)
         if record is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Instructor request not found")
         if record.status != PENDING:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"This request has already been {record.status}")
+            # The row lock is released when the request's session closes.
+            raise HTTPException(status.HTTP_409_CONFLICT, f"This request has already been {record.status}.")
         return record
+
+    @staticmethod
+    def _email_status(sent: bool) -> str:
+        """'sent' only for real delivery; 'logged' when the console/memory backend kept it."""
+        if not sent:
+            return "failed"
+        return "sent" if email_service.describe()["delivers_real_email"] else "logged"
+
+    @staticmethod
+    def _email_note(email_status: str) -> str:
+        return {
+            "sent": " The applicant has been emailed.",
+            "logged": " Email delivery is off on this server (development mode); the email was written to the server log.",
+            "failed": " The email to the applicant could not be sent.",
+        }[email_status]
 
     @staticmethod
     def _safe_email(fn, *args) -> bool:
@@ -347,10 +392,17 @@ class InstructorRequestService:
             return False
 
     @staticmethod
-    def _to_response(db: Session, r: InstructorRequestRecord) -> InstructorRequestResponse:
+    def _reviewers(db: Session, records) -> dict:
+        ids = {r.reviewed_by_id for r in records if r.reviewed_by_id}
+        if not ids:
+            return {}
+        return {u.id: u for u in db.query(User).filter(User.id.in_(ids)).all()}
+
+    @staticmethod
+    def _to_response(r: InstructorAccessRequest, reviewers: dict) -> InstructorRequestResponse:
         reviewer = None
         if r.reviewed_by_id:
-            admin = auth_service.get_user_by_id(db, r.reviewed_by_id)
+            admin = reviewers.get(r.reviewed_by_id)
             reviewer = InstructorRequestReviewer(
                 id=r.reviewed_by_id,
                 full_name=admin.full_name if admin else None,
@@ -360,7 +412,8 @@ class InstructorRequestService:
             id=r.id, full_name=r.full_name, email=r.email, qualification=r.qualification,
             teaching_experience=r.teaching_experience, portfolio_url=r.portfolio_url,
             status=r.status, submitted_at=r.submitted_at, reviewed_at=r.reviewed_at,
-            reviewed_by=reviewer, rejection_reason=r.rejection_reason, approved_user_id=r.approved_user_id,
+            reviewed_by=reviewer, rejection_reason=r.rejection_reason,
+            can_reapply=r.can_reapply, approved_user_id=r.approved_user_id,
         )
 
 

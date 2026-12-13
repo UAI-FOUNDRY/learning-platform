@@ -53,10 +53,16 @@ class AuthService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid role '{clean_role}'. Valid roles are: learner, instructor"
             )
-        if clean_role == "instructor" and not get_setting(db, "users.allow_instructor_self_signup", True):
+        if clean_role == "instructor":
+            # Instructor accounts are created only when a Super Admin approves an access
+            # request (POST /api/v1/instructor-requests). Never directly from sign-up.
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Instructor accounts are created by an administrator",
+                detail={
+                    "code": "instructor_requires_approval",
+                    "message": "Instructor access requires Super Admin approval. "
+                               "Submit an instructor access request instead.",
+                },
             )
 
         hashed_password = get_password_hash(user_in.password)

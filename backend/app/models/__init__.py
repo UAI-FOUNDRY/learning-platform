@@ -52,6 +52,7 @@ from app.models.personalization import (
 )
 from app.models.gamification import Badge, UserBadge, PointTransaction, UserStreak
 from app.models.ai import AIConversation, AIMessage
+from app.models.instructor_access_request import InstructorAccessRequest
 
 __all__ = [
     "User", "Organization", "OrganizationMember",
@@ -68,4 +69,5 @@ __all__ = [
     "Recommendation", "LearningActivityDaily",
     "Badge", "UserBadge", "PointTransaction", "UserStreak",
     "AIConversation", "AIMessage",
+    "InstructorAccessRequest",
 ]

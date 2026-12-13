@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { instructorRequestService, isRequestsUnavailable } from '../../services/instructorRequestService';
+import { instructorRequestService } from '../../services/instructorRequestService';
 import { useDebounce } from '../../hooks/useDebounce';
 import PageContainer from '../../components/layout/PageContainer';
 import { Table, TH, TD } from '../../components/admin/Table';
@@ -54,24 +54,6 @@ function Field({ label, children }) {
   );
 }
 
-/** Honest placeholder shown while the server has no request storage (Stage 1). */
-function NotConnected({ onRetry }) {
-  return (
-    <Card>
-      <EmptyState
-        icon={<Icon name="clipboard" />}
-        title="Instructor requests are not connected yet"
-        description="The review workflow is in place, but the server cannot store instructor requests until the database part of this feature is released. Nothing shown here has been saved or approved."
-        action={
-          <Button variant="secondary" onClick={onRetry}>
-            Check again
-          </Button>
-        }
-      />
-    </Card>
-  );
-}
-
 export default function InstructorRequests() {
   const [searchParams, setSearchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
@@ -85,7 +67,6 @@ export default function InstructorRequests() {
   const [counts, setCounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [unavailable, setUnavailable] = useState(false);
 
   const [selected, setSelected] = useState(null); // request shown in the details modal
   const [detailsLoading, setDetailsLoading] = useState(false);
@@ -122,22 +103,21 @@ export default function InstructorRequests() {
     setError('');
     try {
       const [list, totals] = await Promise.all([
-        instructorRequestService.list({ status, q: searchParams.get('q') || undefined, page, limit: PAGE_SIZE }),
+        instructorRequestService.list({
+          status,
+          q: searchParams.get('q') || undefined,
+          sort: searchParams.get('sort') || undefined,
+          page,
+          limit: PAGE_SIZE,
+        }),
         instructorRequestService.counts(),
       ]);
       if (seq !== requestSeq.current) return;
-      setUnavailable(false);
       setData(list);
       setCounts(totals);
     } catch (err) {
       if (seq !== requestSeq.current) return;
-      if (isRequestsUnavailable(err)) {
-        setUnavailable(true);
-        setData(null);
-        setCounts(null);
-      } else {
-        setError(err.message || 'Could not load instructor requests.');
-      }
+      setError(err.message || 'Could not load instructor requests.');
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
@@ -166,10 +146,8 @@ export default function InstructorRequests() {
   };
 
   const afterDecision = (result, fallback) => {
-    showToast(result?.message || fallback, 'success');
-    if (result && result.email_sent === false) {
-      showToast('The decision was saved, but the applicant email could not be sent.', 'error');
-    }
+    // The decision is saved even if the email failed; say so plainly.
+    showToast(result?.message || fallback, result?.email_status === 'failed' ? 'error' : 'success');
     setSelected(null);
     instructorRequestService.announceChange();
     load();
@@ -180,8 +158,6 @@ export default function InstructorRequests() {
       showToast(err.message || 'This request has already been reviewed.', 'error');
       setSelected(null);
       load();
-    } else if (isRequestsUnavailable(err)) {
-      showToast('Not saved: instructor request storage is not connected yet.', 'error');
     } else {
       showToast(err.message || 'Something went wrong. Nothing was changed.', 'error');
     }
@@ -292,11 +268,25 @@ export default function InstructorRequests() {
         />
       </div>
 
+      <div className="mb-4 flex items-center gap-2 text-sm">
+        <label htmlFor="ir-sort" className="text-brown-muted">
+          Sort by submission date
+        </label>
+        <select
+          id="ir-sort"
+          value={searchParams.get('sort') || ''}
+          onChange={(e) => updateParams({ sort: e.target.value, page: 1 })}
+          className="rounded-lg border border-mocha-border bg-white px-2 py-1.5 text-sm text-brown-soft focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20"
+        >
+          <option value="">Default ({status === 'pending' ? 'oldest first' : 'newest first'})</option>
+          <option value="oldest">Oldest first</option>
+          <option value="newest">Newest first</option>
+        </select>
+      </div>
+
       <ErrorMessage message={error} onRetry={load} />
 
-      {unavailable ? (
-        <NotConnected onRetry={load} />
-      ) : loading && !data ? (
+      {loading && !data ? (
         <Loader />
       ) : items.length === 0 && !error ? (
         <Card>

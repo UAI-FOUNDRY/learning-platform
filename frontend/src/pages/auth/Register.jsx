@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { authService } from '../../services/authService';
-import { instructorRequestService, isRequestsUnavailable } from '../../services/instructorRequestService';
+import { instructorRequestService } from '../../services/instructorRequestService';
 import AuthShell, { AuthAlert } from '../../components/auth/AuthShell';
 import PasswordInput from '../../components/auth/PasswordInput';
 import Input from '../../components/common/Input';
@@ -40,10 +40,8 @@ function registerErrorMessage(err) {
 
 function instructorRequestErrorMessage(err) {
   if (err.isNetworkError) return 'We could not reach the server. Check your connection and try again.';
-  if (isRequestsUnavailable(err)) {
-    return 'Instructor applications are not open yet. Please try again later, or sign up as a learner for now.';
-  }
   if (err.status === 409) return err.message || 'This email already has an account or a request awaiting review.';
+  if (err.status === 429) return err.message || 'Too many requests from your network. Please try again in an hour.';
   return err.message || 'We could not submit your request. Please try again.';
 }
 
@@ -67,6 +65,7 @@ export default function Register({ defaultRole }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdEmail, setCreatedEmail] = useState('');
   const [requestedEmail, setRequestedEmail] = useState('');
+  const [requestMessage, setRequestMessage] = useState('');
   const isInstructor = role === 'instructor';
 
   const update = (field) => (e) => {
@@ -110,7 +109,7 @@ export default function Register({ defaultRole }) {
       // Creates an access REQUEST only: no account and no tokens until a Super Admin approves.
       try {
         const email = form.email.trim().toLowerCase();
-        await instructorRequestService.submit({
+        const result = await instructorRequestService.submit({
           full_name: form.fullName.trim(),
           email,
           password: form.password,
@@ -119,6 +118,7 @@ export default function Register({ defaultRole }) {
           teaching_experience: form.experience.trim(),
           portfolio_url: form.portfolioUrl.trim() || null,
         });
+        setRequestMessage(result?.message || '');
         setRequestedEmail(email);
       } catch (err) {
         setErrorMessage(instructorRequestErrorMessage(err));
@@ -145,11 +145,12 @@ export default function Register({ defaultRole }) {
 
   if (requestedEmail) {
     return (
-      <AuthShell
-        title="Request submitted"
-        subtitle={`Thanks for applying to teach. We sent a confirmation to ${requestedEmail}.`}
-      >
+      <AuthShell title="Request submitted" subtitle={`Thanks for applying to teach. We'll write to ${requestedEmail}.`}>
         <div className="space-y-4">
+          <AuthAlert tone="success">
+            {requestMessage ||
+              'Request received. A Super Admin will review it, and you will be emailed at this address once a decision is made.'}
+          </AuthAlert>
           <div className="rounded-lg border border-mocha-border bg-mocha-surface px-4 py-3 text-sm text-brown-soft">
             <p className="font-medium">What happens next</p>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-brown-muted">
@@ -158,7 +159,10 @@ export default function Register({ defaultRole }) {
               <li>If approved, sign in with the email and password you just used.</li>
             </ul>
           </div>
-          <Button to="/" size="lg" variant="secondary" className="w-full">
+          <Button to="/login" size="lg" className="w-full">
+            Go to sign in
+          </Button>
+          <Button to="/" variant="ghost" className="w-full">
             Back to home
           </Button>
         </div>

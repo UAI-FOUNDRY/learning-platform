@@ -55,8 +55,8 @@ function ApplicantNotice({ block }) {
       <AuthAlert tone="info">
         <p className="font-semibold">Your instructor request is awaiting review</p>
         <p className="mt-1">
-          A Super Admin is reviewing your request. You will receive an email once a decision has been made, and then you
-          can sign in with this email and password.
+          {block.message ||
+            'Your instructor access request is currently awaiting Super Admin approval. You will receive an email once a decision has been made.'}
         </p>
       </AuthAlert>
     );

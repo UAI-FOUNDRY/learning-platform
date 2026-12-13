@@ -260,8 +260,8 @@ def test_19_public_registration_cannot_create_super_admin(client, db_session):
     assert db_session.query(User).filter(User.email == "hacker@example.com").first() is None
     assert db_session.query(User).filter(User.email == "hacker2@example.com").first() is None
 
-# 20. Public registration allows instructor role
-def test_20_public_registration_allows_instructor(client, db_session):
+# 20. Public registration can NOT create instructors: they need an approved access request
+def test_20_public_registration_refuses_instructor(client, db_session):
     payload_instructor = {
         "email": "professor_reg@example.com",
         "password": "Password123",
@@ -269,7 +269,6 @@ def test_20_public_registration_allows_instructor(client, db_session):
         "role": "instructor",
     }
     res_inst = client.post("/api/v1/auth/register", json=payload_instructor)
-    assert res_inst.status_code == 201
-    data = res_inst.json()
-    assert data["role"] == "instructor"
-    assert data["email"] == "professor_reg@example.com"
+    assert res_inst.status_code == 403
+    assert res_inst.json()["detail"]["code"] == "instructor_requires_approval"
+    assert db_session.query(User).filter(User.email == "professor_reg@example.com").first() is None

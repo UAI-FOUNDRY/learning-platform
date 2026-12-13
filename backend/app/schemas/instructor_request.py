@@ -5,7 +5,7 @@ storage and is never part of any response model.
 """
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import Field, HttpUrl, field_validator, model_validator
 
@@ -44,6 +44,16 @@ class InstructorRequestCreate(BaseSchema):
                                      description="Teaching experience, in the applicant's words")
     portfolio_url: Optional[HttpUrl] = Field(None, description="Portfolio or LinkedIn URL (optional)")
 
+    model_config = {"from_attributes": True, "json_schema_extra": {"example": {
+        "full_name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "password": "a-strong-password",
+        "confirm_password": "a-strong-password",
+        "qualification": "MSc Mathematics · Senior Analyst",
+        "teaching_experience": "Five years running programming workshops for 30-200 students.",
+        "portfolio_url": "https://www.linkedin.com/in/ada",
+    }}}
+
     @field_validator("full_name")
     @classmethod
     def _name(cls, v: str) -> str:
@@ -80,10 +90,14 @@ class InstructorRequestSubmitted(BaseSchema):
     """Returned by a successful submission. Deliberately carries no token and no user."""
     request_id: str
     status: InstructorRequestStatus = InstructorRequestStatus.pending
-    message: str = (
-        "Your request has been received. A Super Admin will review it and you will get an email "
-        "once a decision has been made."
-    )
+    message: str
+
+    model_config = {"json_schema_extra": {"example": {
+        "request_id": "5f0c1e8a-2b7d-4c1e-9a0e-3f1d2c4b5a6e",
+        "status": "pending",
+        "message": "Request received. A Super Admin will review it, and you will be emailed at this "
+                   "address once a decision is made.",
+    }}}
 
 
 class InstructorRequestStatusCheck(BaseSchema):
@@ -124,6 +138,7 @@ class InstructorRequestResponse(BaseSchema):
     reviewed_at: Optional[datetime] = None
     reviewed_by: Optional[InstructorRequestReviewer] = None
     rejection_reason: Optional[str] = None
+    can_reapply: bool = True
     approved_user_id: Optional[str] = None
 
 
@@ -158,5 +173,7 @@ class InstructorRequestReject(BaseSchema):
 class InstructorRequestDecision(BaseSchema):
     """Result of approve/reject: the updated request plus what happened to the email."""
     request: InstructorRequestResponse
-    email_sent: bool
+    email_sent: bool = Field(..., description="True only when the email was actually delivered")
+    email_status: Literal["sent", "logged", "failed"] = Field(
+        ..., description="sent = delivered via SMTP; logged = development backend, not delivered; failed")
     message: str

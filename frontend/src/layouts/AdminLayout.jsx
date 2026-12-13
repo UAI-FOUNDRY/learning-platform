@@ -17,6 +17,7 @@ const NAV = {
         { to: '/admin/courses', label: 'Courses', icon: 'book' },
         { to: '/admin/assessments', label: 'Assessments', icon: 'checkCircle' },
         { to: '/admin/categories', label: 'Categories', icon: 'folder' },
+        { to: '/admin/learning-paths', label: 'Learning paths', icon: 'compass' },
       ],
     },
     {
@@ -24,6 +25,7 @@ const NAV = {
       items: [
         { to: '/admin/users', label: 'Users', icon: 'users' },
         { to: '/admin/instructors', label: 'Instructors', icon: 'user' },
+        { to: '/admin/organizations', label: 'Organizations', icon: 'building' },
       ],
     },
     {
@@ -31,6 +33,7 @@ const NAV = {
       items: [
         { to: '/admin/reports', label: 'Reports', icon: 'chart' },
         { to: '/admin/activity-logs', label: 'Activity log', icon: 'list' },
+        { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone' },
         { to: '/admin/notifications', label: 'Notifications', icon: 'bell' },
         { to: '/admin/settings', label: 'Settings', icon: 'settings' },
       ],

@@ -18,6 +18,7 @@ import VerifyCertificate from '../pages/public/VerifyCertificate';
 // Account pages (shared by every role)
 import AccountProfile from '../pages/account/Profile';
 import AccountNotifications from '../pages/account/Notifications';
+import Announcements from '../pages/account/Announcements';
 
 // Auth Pages
 import Login from '../pages/auth/Login';
@@ -34,6 +35,11 @@ import Quiz from '../pages/learner/Quiz';
 import Assignment from '../pages/learner/Assignment';
 import Certificates from '../pages/learner/Certificates';
 import Wishlist from '../pages/learner/Wishlist';
+import LearnerCodingExercises from '../pages/learner/CodingExercises';
+import CodingWorkspace from '../pages/learner/CodingWorkspace';
+import AITutor from '../pages/learner/AITutor';
+import Personalization from '../pages/learner/Personalization';
+import Recommendations from '../pages/learner/Recommendations';
 
 // Instructor Pages
 import InstructorDashboard from '../pages/instructor/Dashboard';
@@ -44,6 +50,7 @@ import Curriculum from '../pages/instructor/Curriculum';
 import QuizBuilder from '../pages/instructor/QuizBuilder';
 import Submissions from '../pages/instructor/Submissions';
 import InstructorAnalytics from '../pages/instructor/Analytics';
+import InstructorCodingExercises from '../pages/instructor/CodingExercises';
 
 // Admin Pages
 import AdminDashboard from '../pages/admin/Dashboard';
@@ -57,6 +64,8 @@ import Reports from '../pages/admin/Reports';
 import Assessments from '../pages/admin/Assessments';
 import Settings from '../pages/admin/Settings';
 import ActivityLogs from '../pages/admin/ActivityLogs';
+import Organizations from '../pages/admin/Organizations';
+import LearningPaths from '../pages/admin/LearningPaths';
 
 // Navigation Guards
 import RoleRoute from '../components/navigation/RoleRoute';
@@ -106,6 +115,12 @@ export default function AppRoutes() {
           <Route path="assignment/:assignmentId" element={<Assignment />} />
           <Route path="certificates" element={<Certificates />} />
           <Route path="wishlist" element={<Wishlist />} />
+          <Route path="coding" element={<LearnerCodingExercises />} />
+          <Route path="coding/:exerciseId" element={<CodingWorkspace />} />
+          <Route path="tutor" element={<AITutor />} />
+          <Route path="growth" element={<Personalization />} />
+          <Route path="recommendations" element={<Recommendations />} />
+          <Route path="announcements" element={<Announcements />} />
           <Route path="profile" element={<AccountProfile />} />
           <Route path="notifications" element={<AccountNotifications />} />
         </Route>
@@ -126,6 +141,8 @@ export default function AppRoutes() {
           <Route path="courses/:id/preview" element={<PreviewRedirect />} />
           <Route path="submissions" element={<Submissions />} />
           <Route path="analytics" element={<InstructorAnalytics />} />
+          <Route path="coding" element={<InstructorCodingExercises />} />
+          <Route path="announcements" element={<Announcements />} />
           <Route path="profile" element={<AccountProfile />} />
           <Route path="notifications" element={<AccountNotifications />} />
         </Route>
@@ -145,6 +162,9 @@ export default function AppRoutes() {
           <Route path="reports" element={<Reports />} />
           <Route path="activity-logs" element={<ActivityLogs />} />
           <Route path="assessments" element={<Assessments />} />
+          <Route path="organizations" element={<Organizations />} />
+          <Route path="learning-paths" element={<LearningPaths />} />
+          <Route path="announcements" element={<Announcements />} />
           <Route path="settings" element={<Settings />} />
           <Route path="notifications" element={<AccountNotifications />} />
           <Route path="profile" element={<AccountProfile />} />

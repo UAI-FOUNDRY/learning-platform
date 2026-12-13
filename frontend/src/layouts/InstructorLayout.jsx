@@ -17,7 +17,9 @@ const NAV = {
     {
       title: 'Teaching',
       items: [
+        { to: '/instructor/coding', label: 'Coding exercises', icon: 'code' },
         { to: '/instructor/submissions', label: 'Submissions', icon: 'inbox' },
+        { to: '/instructor/announcements', label: 'Announcements', icon: 'megaphone' },
         { to: '/instructor/analytics', label: 'Analytics', icon: 'chart' },
       ],
     },

@@ -11,9 +11,11 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
-from typing import List
+from typing import List, Optional
 
 from app.config.settings import settings
+from app.services import email_templates
+from app.services.email_templates import RenderedEmail
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +24,13 @@ class EmailService:
     def __init__(self) -> None:
         self.outbox: List[dict] = []
 
-    def send(self, to: str, subject: str, body: str) -> bool:
+    def send(self, to: str, subject: str, body: str, html: Optional[str] = None) -> bool:
+        """Deliver one email. `body` is the plain-text part; `html`, if given, is sent as the
+        multipart/alternative HTML version (clients that cannot show HTML fall back to `body`)."""
         backend = (settings.EMAIL_BACKEND or "console").lower()
         try:
             if backend == "memory":
-                self.outbox.append({"to": to, "subject": subject, "body": body})
+                self.outbox.append({"to": to, "subject": subject, "body": body, "html": html})
                 return True
             if backend == "smtp" and not settings.SMTP_HOST:
                 # Don't pretend it worked: nothing would reach the user's inbox.
@@ -36,6 +40,8 @@ class EmailService:
                 msg = EmailMessage()
                 msg["From"], msg["To"], msg["Subject"] = settings.EMAIL_FROM, to, subject
                 msg.set_content(body)
+                if html:
+                    msg.add_alternative(html, subtype="html")
                 timeout = settings.SMTP_TIMEOUT_SECONDS
                 if settings.SMTP_USE_SSL:
                     client = smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=timeout,
@@ -51,7 +57,8 @@ class EmailService:
                 return True
             logger.warning(
                 "EMAIL NOT SENT (EMAIL_BACKEND=console, development only). Set EMAIL_BACKEND=smtp to deliver it.\n"
-                "to=%s subject=%s\n%s", to, subject, body,
+                "to=%s subject=%s\n%s%s", to, subject, body,
+                f"\n[+ HTML version, {len(html)} chars]" if html else "",
             )
             return True
         except Exception:  # pragma: no cover - network failures
@@ -90,6 +97,21 @@ class EmailService:
             f"Hi {name},\n\nConfirm your email address with this link:\n{link}\n\n"
             "If you did not create an account, you can ignore this email.",
         )
+
+    # ---- instructor access requests -------------------------------------------
+    # Content lives in email_templates; these only deliver it. Like every send here they
+    # never raise, so callers can use them after a commit without risking the commit.
+    def send_rendered(self, to: str, email: RenderedEmail) -> bool:
+        return self.send(to, email.subject, email.text, email.html)
+
+    def send_instructor_request_received(self, to: str, full_name: str) -> bool:
+        return self.send_rendered(to, email_templates.instructor_request_received(full_name))
+
+    def send_instructor_approval(self, to: str, full_name: str) -> bool:
+        return self.send_rendered(to, email_templates.instructor_request_approved(full_name))
+
+    def send_instructor_rejection(self, to: str, full_name: str, reason: str, can_reapply: bool = True) -> bool:
+        return self.send_rendered(to, email_templates.instructor_request_rejected(full_name, reason, can_reapply))
 
 
 email_service = EmailService()

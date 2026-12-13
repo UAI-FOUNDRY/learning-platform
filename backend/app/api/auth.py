@@ -19,6 +19,7 @@ from app.services.session_service import (
 )
 from app.utils.security import get_password_hash, verify_password
 from app.services.auth_service import auth_service
+from app.services.instructor_request_service import instructor_request_service
 from app.api.deps import get_current_user
 from app.models.user import User
 
@@ -65,9 +66,16 @@ def _login(db: Session, request: Request, email: str, password: str) -> TokenRes
     user = auth_service.authenticate_user(db, email=email, password=password)
     if not user:
         existing = auth_service.get_user_by_email(db, email)
+        # Instructor applicants have no account until approved. If the right password for a
+        # pending/rejected request was given, explain why sign-in is refused (403). Otherwise
+        # (and always while request storage is not connected) the generic 401 below applies.
+        blocked = None if existing else instructor_request_service.login_block(db, email, password)
         session_service.record_attempt(
-            db, email, existing, False, "bad_password" if existing else "unknown_email", ip, ua
+            db, email, existing, False,
+            blocked["code"] if blocked else ("bad_password" if existing else "unknown_email"), ip, ua
         )
+        if blocked:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=blocked)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

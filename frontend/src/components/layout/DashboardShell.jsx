@@ -274,8 +274,24 @@ function SidebarNav({ groups, collapsed, onNavigate }) {
                     }`
                   }
                 >
-                  <Icon name={item.icon} className="h-[18px] w-[18px] shrink-0" />
-                  <span className={collapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
+                  <span className="relative shrink-0">
+                    <Icon name={item.icon} className="h-[18px] w-[18px]" />
+                    {item.badge > 0 && collapsed && (
+                      <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-burgundy" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className={collapsed ? 'sr-only' : 'truncate'}>
+                    {item.label}
+                    {item.badge > 0 && collapsed && `, ${item.badge} pending`}
+                  </span>
+                  {item.badge > 0 && !collapsed && (
+                    <span
+                      className="ml-auto rounded-full bg-burgundy px-1.5 py-px text-[11px] font-semibold leading-4 text-white"
+                      aria-label={`${item.badge} pending`}
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
                 </NavLink>
               </li>
             ))}

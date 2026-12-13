@@ -28,6 +28,8 @@ PUBLIC = {
     ("GET", f"{API}/progress/"),
     ("GET", f"{API}/auth"),
     ("POST", f"{API}/auth/register"),
+    ("POST", f"{API}/instructor-requests"),          # apply to teach (no account is created)
+    ("POST", f"{API}/instructor-requests/status"),   # applicant checks own request (needs password)
     ("POST", f"{API}/auth/resend-verification"),
     ("POST", f"{API}/auth/login"),
     ("POST", f"{API}/auth/token"),

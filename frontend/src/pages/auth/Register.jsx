@@ -1,13 +1,29 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { authService } from '../../services/authService';
+import { instructorRequestService, isRequestsUnavailable } from '../../services/instructorRequestService';
 import AuthShell, { AuthAlert } from '../../components/auth/AuthShell';
 import PasswordInput from '../../components/auth/PasswordInput';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import Icon from '../../components/common/Icon';
 
 const MIN_PASSWORD = 8;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_EXPERIENCE = 20;
+const MAX_EXPERIENCE = 3000;
+
+export const INSTRUCTOR_APPROVAL_NOTICE =
+  'Instructor access requires approval from a Super Admin. You will receive an email once your request has been reviewed.';
+
+function isValidUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 const ROLES = [
   { value: 'learner', label: 'Learner', description: 'Take courses and earn certificates' },
@@ -22,17 +38,36 @@ function registerErrorMessage(err) {
   return err.message || 'We could not create your account. Please try again.';
 }
 
+function instructorRequestErrorMessage(err) {
+  if (err.isNetworkError) return 'We could not reach the server. Check your connection and try again.';
+  if (isRequestsUnavailable(err)) {
+    return 'Instructor applications are not open yet. Please try again later, or sign up as a learner for now.';
+  }
+  if (err.status === 409) return err.message || 'This email already has an account or a request awaiting review.';
+  return err.message || 'We could not submit your request. Please try again.';
+}
+
 export default function Register({ defaultRole }) {
   const [searchParams] = useSearchParams();
   const requested = defaultRole || searchParams.get('role');
   const [role, setRole] = useState(requested === 'instructor' || requested === 'professor' ? 'instructor' : 'learner');
 
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', confirm: '' });
+  const [form, setForm] = useState({
+    fullName: '',
+    email: '',
+    password: '',
+    confirm: '',
+    qualification: '',
+    experience: '',
+    portfolioUrl: '',
+  });
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [errors, setErrors] = useState({});
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdEmail, setCreatedEmail] = useState('');
+  const [requestedEmail, setRequestedEmail] = useState('');
+  const isInstructor = role === 'instructor';
 
   const update = (field) => (e) => {
     setForm((prev) => ({ ...prev, [field]: e.target.value }));
@@ -45,6 +80,17 @@ export default function Register({ defaultRole }) {
     if (!EMAIL_PATTERN.test(form.email.trim())) next.email = 'Enter a valid email address.';
     if (form.password.length < MIN_PASSWORD) next.password = `Use at least ${MIN_PASSWORD} characters.`;
     if (form.confirm !== form.password) next.confirm = 'Passwords do not match.';
+    if (isInstructor) {
+      if (form.fullName.trim().length === 1) next.fullName = 'Enter your full name.';
+      if (form.qualification.trim().length < 2)
+        next.qualification = 'Enter your qualification or professional headline.';
+      const exp = form.experience.trim().length;
+      if (exp < MIN_EXPERIENCE) next.experience = `Tell us a little more (at least ${MIN_EXPERIENCE} characters).`;
+      else if (exp > MAX_EXPERIENCE) next.experience = `Keep it under ${MAX_EXPERIENCE} characters.`;
+      if (form.portfolioUrl.trim() && !isValidUrl(form.portfolioUrl.trim())) {
+        next.portfolioUrl = 'Enter a full link starting with https://';
+      }
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -60,6 +106,27 @@ export default function Register({ defaultRole }) {
     }
 
     setIsSubmitting(true);
+    if (isInstructor) {
+      // Creates an access REQUEST only: no account and no tokens until a Super Admin approves.
+      try {
+        const email = form.email.trim().toLowerCase();
+        await instructorRequestService.submit({
+          full_name: form.fullName.trim(),
+          email,
+          password: form.password,
+          confirm_password: form.confirm,
+          qualification: form.qualification.trim(),
+          teaching_experience: form.experience.trim(),
+          portfolio_url: form.portfolioUrl.trim() || null,
+        });
+        setRequestedEmail(email);
+      } catch (err) {
+        setErrorMessage(instructorRequestErrorMessage(err));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
     try {
       const email = form.email.trim().toLowerCase();
       await authService.register({
@@ -75,6 +142,29 @@ export default function Register({ defaultRole }) {
       setIsSubmitting(false);
     }
   };
+
+  if (requestedEmail) {
+    return (
+      <AuthShell
+        title="Request submitted"
+        subtitle={`Thanks for applying to teach. We sent a confirmation to ${requestedEmail}.`}
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-mocha-border bg-mocha-surface px-4 py-3 text-sm text-brown-soft">
+            <p className="font-medium">What happens next</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-brown-muted">
+              <li>A Super Admin reviews your qualifications and experience.</li>
+              <li>You get an email when a decision has been made.</li>
+              <li>If approved, sign in with the email and password you just used.</li>
+            </ul>
+          </div>
+          <Button to="/" size="lg" variant="secondary" className="w-full">
+            Back to home
+          </Button>
+        </div>
+      </AuthShell>
+    );
+  }
 
   if (createdEmail) {
     return (
@@ -103,8 +193,8 @@ export default function Register({ defaultRole }) {
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="It takes less than a minute."
+      title={isInstructor ? 'Request instructor access' : 'Create your account'}
+      subtitle={isInstructor ? 'Tell us about your teaching background.' : 'It takes less than a minute.'}
       footer={
         <>
           Already have an account?{' '}
@@ -181,6 +271,64 @@ export default function Register({ defaultRole }) {
           disabled={isSubmitting}
         />
 
+        {isInstructor && (
+          <>
+            <Input
+              label="Qualification / professional headline"
+              value={form.qualification}
+              onChange={update('qualification')}
+              placeholder="e.g. MSc Computer Science · Senior Data Engineer"
+              maxLength={200}
+              error={errors.qualification}
+              disabled={isSubmitting}
+              className="py-2.5"
+            />
+            <div className="flex w-full flex-col gap-1.5">
+              <label htmlFor="teaching-experience" className="text-sm font-medium text-brown-soft">
+                Teaching experience
+              </label>
+              <textarea
+                id="teaching-experience"
+                rows={4}
+                value={form.experience}
+                onChange={update('experience')}
+                placeholder="Where and what have you taught? Courses, workshops, mentoring, audience size…"
+                maxLength={MAX_EXPERIENCE}
+                aria-invalid={Boolean(errors.experience)}
+                disabled={isSubmitting}
+                className={`w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-brown-soft placeholder:text-cosmic-dark transition-colors focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20 disabled:opacity-60 ${
+                  errors.experience ? 'border-red-400' : 'border-mocha-border'
+                }`}
+              />
+              {errors.experience ? (
+                <span className="text-xs text-red-700">{errors.experience}</span>
+              ) : (
+                <span className="text-xs text-brown-muted">
+                  At least {MIN_EXPERIENCE} characters · {form.experience.trim().length}/{MAX_EXPERIENCE}
+                </span>
+              )}
+            </div>
+            <Input
+              label="Portfolio / LinkedIn URL (optional)"
+              type="url"
+              value={form.portfolioUrl}
+              onChange={update('portfolioUrl')}
+              placeholder="https://www.linkedin.com/in/your-name"
+              autoComplete="url"
+              error={errors.portfolioUrl}
+              disabled={isSubmitting}
+              className="py-2.5"
+            />
+            <div
+              role="note"
+              className="flex gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900"
+            >
+              <Icon name="shield" className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>{INSTRUCTOR_APPROVAL_NOTICE}</p>
+            </div>
+          </>
+        )}
+
         <label className="flex items-start gap-2 text-sm text-brown-muted select-none">
           <input
             type="checkbox"
@@ -192,7 +340,13 @@ export default function Register({ defaultRole }) {
         </label>
 
         <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
-          {isSubmitting ? 'Creating account…' : 'Create account'}
+          {isInstructor
+            ? isSubmitting
+              ? 'Submitting request…'
+              : 'Request Instructor Access'
+            : isSubmitting
+              ? 'Creating account…'
+              : 'Create account'}
         </Button>
       </form>
     </AuthShell>

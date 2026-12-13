@@ -27,7 +27,11 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         status_code=exc.status_code,
         content={
             "detail": exc.detail,
-            "message": exc.detail if isinstance(exc.detail, str) else "Request failed",
+            "message": exc.detail if isinstance(exc.detail, str) else (
+                # Structured errors ({"code": ..., "message": ...}) keep their own wording.
+                exc.detail.get("message") if isinstance(exc.detail, dict)
+                and isinstance(exc.detail.get("message"), str) else "Request failed"
+            ),
             "error_type": "http_error"
         },
         headers=exc.headers,

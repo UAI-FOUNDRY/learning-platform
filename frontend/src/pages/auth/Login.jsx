@@ -2,6 +2,7 @@ import React, { useState, useEffect, useId } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { authService } from '../../services/authService';
+import { instructorLoginBlock } from '../../services/instructorRequestService';
 import { clearTokens, storeTokens } from '../../services/api';
 import { getDashboardRoute, normalizeRole } from '../../context/AuthContext';
 import { AuthAlert } from '../../components/auth/AuthShell';
@@ -44,6 +45,46 @@ function loginErrorMessage(err) {
   if (err.status === 401) return 'That email and password do not match.';
   if (err.status === 429) return err.message || 'Too many attempts. Please wait a few minutes and try again.';
   return err.message || 'Something went wrong. Please try again.';
+}
+
+/** Explains why an instructor applicant (pending or rejected request) cannot sign in yet. */
+function ApplicantNotice({ block }) {
+  if (!block) return null;
+  if (block.code === 'instructor_request_pending') {
+    return (
+      <AuthAlert tone="info">
+        <p className="font-semibold">Your instructor request is awaiting review</p>
+        <p className="mt-1">
+          A Super Admin is reviewing your request. You will receive an email once a decision has been made, and then you
+          can sign in with this email and password.
+        </p>
+      </AuthAlert>
+    );
+  }
+  return (
+    <AuthAlert>
+      <p className="font-semibold">Your instructor request was not approved</p>
+      {block.rejection_reason && (
+        <p className="mt-2 whitespace-pre-line rounded border border-red-200 bg-white/60 px-3 py-2">
+          <span className="font-medium">Reason: </span>
+          {block.rejection_reason}
+        </p>
+      )}
+      <p className="mt-2">
+        {block.can_reapply ? (
+          <>
+            You can address the points above and{' '}
+            <Link to="/register?role=instructor" className="font-semibold underline">
+              submit a new request
+            </Link>
+            .
+          </>
+        ) : (
+          'If you have questions about this decision, please contact the platform administrator.'
+        )}
+      </p>
+    </AuthAlert>
+  );
 }
 
 function Logo() {
@@ -136,6 +177,7 @@ export default function Login({ defaultRole }) {
   const [rememberMe, setRememberMe] = useState(() => Boolean(localStorage.getItem('remember_email')));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [applicantBlock, setApplicantBlock] = useState(null);
 
   // Already signed in: go straight to the right place.
   useEffect(() => {
@@ -148,6 +190,7 @@ export default function Login({ defaultRole }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setApplicantBlock(null);
 
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !password) {
@@ -175,7 +218,9 @@ export default function Login({ defaultRole }) {
       navigate(pickDestination(role, location.state?.from), { replace: true });
     } catch (err) {
       clearTokens();
-      setErrorMessage(loginErrorMessage(err));
+      const block = instructorLoginBlock(err);
+      if (block) setApplicantBlock(block);
+      else setErrorMessage(loginErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -204,6 +249,7 @@ export default function Login({ defaultRole }) {
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <AuthAlert>{errorMessage}</AuthAlert>
+              <ApplicantNotice block={applicantBlock} />
 
               <div>
                 <FieldLabel htmlFor={emailId}>Email Address</FieldLabel>

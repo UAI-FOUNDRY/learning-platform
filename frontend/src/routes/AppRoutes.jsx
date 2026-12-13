@@ -59,6 +59,7 @@ import CourseApprovals from '../pages/admin/CourseApprovals';
 import CourseReview from '../pages/admin/CourseReview';
 import Users from '../pages/admin/Users';
 import Instructors from '../pages/admin/Instructors';
+import InstructorRequests from '../pages/admin/InstructorRequests';
 import Categories from '../pages/admin/Categories';
 import Reports from '../pages/admin/Reports';
 import Assessments from '../pages/admin/Assessments';
@@ -158,6 +159,7 @@ export default function AppRoutes() {
           <Route path="review/:id" element={<CourseReview />} />
           <Route path="users" element={<Users />} />
           <Route path="instructors" element={<Instructors />} />
+          <Route path="instructor-requests" element={<InstructorRequests />} />
           <Route path="categories" element={<Categories />} />
           <Route path="reports" element={<Reports />} />
           <Route path="activity-logs" element={<ActivityLogs />} />

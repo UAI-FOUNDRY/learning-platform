@@ -1,322 +1,270 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { adminService } from '../../services/adminService';
+import { courseService } from '../../services/courseService';
 import PageContainer from '../../components/layout/PageContainer';
-import Loader from '../../components/common/Loader';
+import Card from '../../components/common/Card';
+import StatCard from '../../components/common/StatCard';
+import BarChart from '../../components/common/BarChart';
+import Button from '../../components/common/Button';
+import Skeleton from '../../components/common/Skeleton';
 import ErrorMessage from '../../components/common/ErrorMessage';
-import SummaryCard from '../../components/admin/dashboard/SummaryCard';
-import ActivityChart from '../../components/admin/dashboard/ActivityChart';
-import PendingApprovalsPanel from '../../components/admin/dashboard/PendingApprovalsPanel';
-import RecentActivityPanel from '../../components/admin/dashboard/RecentActivityPanel';
-import { dashboardService } from '../../services/dashboardService';
-import {
-  subscribeToReviewUpdates,
-  getPendingCourses,
-  applyCourseReviews
-} from '../../utils/courseReviews';
-import { mockPendingApprovals, mockRecentCourses } from '../../data/mockDashboardData';
+import { formatRelativeTime } from '../../utils/formatDate';
+import { auditText } from '../../utils/auditText';
 
-// Restrained SVG icons matching design system
-function UsersIcon({ className = 'w-6 h-6' }) {
+const FOCUS_RING =
+  'focus:outline-none focus-visible:ring-2 focus-visible:ring-burgundy/40 focus-visible:ring-offset-2 focus-visible:ring-offset-mocha-surface';
+
+/** Small inline message for a panel whose own request failed. */
+function PanelError({ what, onRetry }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-    </svg>
+    <p className="px-5 py-6 text-sm text-brown-muted">
+      Couldn&apos;t load {what}.{' '}
+      <button
+        type="button"
+        onClick={onRetry}
+        className={`rounded-sm font-medium text-burgundy underline underline-offset-2 ${FOCUS_RING}`}
+      >
+        Try again
+      </button>
+    </p>
   );
 }
 
-function CoursesIcon({ className = 'w-6 h-6' }) {
+function ChartCard({ title, total, series, valueKey, color, emptyText }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-    </svg>
+    <Card>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold text-brown-soft">{title}</h2>
+        <span className="text-xs tabular-nums text-brown-muted">{total} in 30 days</span>
+      </div>
+      {total === 0 ? (
+        <div className="mt-4 flex h-32 items-center justify-center rounded-lg border border-dashed border-mocha-border px-4 text-center text-sm text-brown-muted">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="mt-4">
+          <BarChart data={series} valueKey={valueKey} label={`${title} in the last 30 days`} color={color} />
+        </div>
+      )}
+    </Card>
   );
 }
 
-function ApprovalsIcon({ className = 'w-6 h-6' }) {
+function PanelHeader({ title, to, linkLabel }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-    </svg>
+    <div className="flex items-center justify-between gap-3 border-b border-mocha-border px-5 py-3">
+      <h2 className="text-sm font-semibold text-brown-soft">{title}</h2>
+      <Link to={to} className={`rounded-sm text-sm font-medium text-burgundy hover:underline ${FOCUS_RING}`}>
+        All<span className="sr-only"> {linkLabel}</span>
+      </Link>
+    </div>
   );
 }
 
-function EnrollmentsIcon({ className = 'w-6 h-6' }) {
+/** Mirrors the loaded layout so nothing shifts when data arrives. */
+function DashboardSkeleton() {
   return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-    </svg>
-  );
-}
-
-function RefreshIcon({ className = 'w-4 h-4', isSpinning = false }) {
-  return (
-    <svg
-      className={`${className} ${isSpinning ? 'animate-spin' : ''}`}
-      fill="none"
-      stroke="currentColor"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-      />
-    </svg>
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading the dashboard</span>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Card key={i} className="space-y-2 p-4">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-7 w-12" />
+            <Skeleton className="h-3 w-28" />
+          </Card>
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {[0, 1].map((i) => (
+          <Card key={i} className="space-y-4">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-32 w-full" />
+          </Card>
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {[0, 1].map((i) => (
+          <Card key={i} padded={false}>
+            <div className="border-b border-mocha-border px-5 py-3">
+              <Skeleton className="h-4 w-36" />
+            </div>
+            <div className="space-y-3 px-5 py-4">
+              {[0, 1, 2].map((j) => (
+                <Skeleton key={j} className="h-5 w-full" />
+              ))}
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
   );
 }
 
 export default function AdminDashboard() {
-  const [data, setData] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [refreshNotice, setRefreshNotice] = useState(null);
+  const [overview, setOverview] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
+  const [pending, setPending] = useState([]);
+  const [activity, setActivity] = useState([]);
+  const [error, setError] = useState('');
 
-  // Initial load
-  const loadDashboard = useCallback(async () => {
+  const load = useCallback(async () => {
+    setError('');
     try {
-      setIsLoading(true);
-      setError(null);
-      const res = await dashboardService.getDashboardData();
-      setData(res);
-      setLastUpdated(res.lastUpdated || new Date());
+      const [o, a, p, logs] = await Promise.all([
+        adminService.getOverview(),
+        adminService.getPlatformAnalytics(30).catch(() => null),
+        // null marks a failed side request so its panel can say so instead of looking empty.
+        courseService.getPendingCourses({ limit: 5 }).catch(() => null),
+        adminService.getAuditLogs({ limit: 8 }).catch(() => null),
+      ]);
+      setOverview(o);
+      setAnalytics(a);
+      setPending(p);
+      setActivity(logs);
     } catch (err) {
-      setError('Unable to load initial dashboard dataset. Please check provider connection.');
-    } finally {
-      setIsLoading(false);
+      setError(err.message);
+      setOverview({});
     }
   }, []);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    load();
+  }, [load]);
 
-  // Subscribe to live review updates across tabs or review modals
-  useEffect(() => {
-    const unsubscribe = subscribeToReviewUpdates((storedReviews) => {
-      setData((prevData) => {
-        if (!prevData) return prevData;
-        const pending = getPendingCourses(mockPendingApprovals, storedReviews);
-        const updatedRecentCourses = applyCourseReviews(mockRecentCourses, storedReviews);
-        return {
-          ...prevData,
-          summary: {
-            ...prevData.summary,
-            pendingApprovals: pending.length
-          },
-          pendingApprovals: pending,
-          recentCourses: updatedRecentCourses
-        };
-      });
-    });
-    return unsubscribe;
-  }, []);
-
-  // Dashboard-wide Refresh control
-  const handleRefresh = async () => {
-    if (isRefreshing) return;
-    try {
-      setIsRefreshing(true);
-      setError(null);
-      setRefreshNotice(null);
-
-      const refreshed = await dashboardService.refreshDashboardData();
-      // Keep existing data visible, update in place
-      setData(refreshed);
-      setLastUpdated(refreshed.lastUpdated || new Date());
-      setRefreshNotice('Refreshed development sample snapshot. (Live API is not connected)');
-
-      setTimeout(() => {
-        setRefreshNotice(null);
-      }, 4000);
-    } catch (err) {
-      setError('Live data is not connected. Unable to fetch server updates.');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
-  // Freshness calculation (Stale only if older than 15 minutes)
-  const calculateFreshness = () => {
-    if (!lastUpdated) return { isStale: false, label: 'Connecting...', timeString: '' };
-    const now = new Date();
-    const diffMs = now.getTime() - new Date(lastUpdated).getTime();
-    const diffMins = Math.floor(diffMs / (1000 * 60));
-    const isStale = diffMins >= 15;
-
-    const timeString = new Date(lastUpdated).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
-
-    return {
-      isStale,
-      diffMins,
-      label: isStale ? 'Stale (> 15m)' : 'Fresh (< 15m)',
-      timeString
-    };
-  };
-
-  const freshness = calculateFreshness();
+  const loading = !overview;
+  const users = overview?.users || {};
+  const courses = overview?.courses || {};
+  const enrollments = overview?.enrollments || {};
+  const period = analytics?.totals_in_period || {};
+  const series = analytics?.series || [];
 
   return (
-    <PageContainer>
-      {/* Subtle Progress Bar during refresh (does not blank dashboard) */}
-      {isRefreshing && (
-        <div
-          role="progressbar"
-          aria-label="Refreshing dashboard data"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          className="fixed top-0 left-0 right-0 z-50 h-1 bg-[#EAE3DA] overflow-hidden"
-        >
-          <div className="h-full bg-[#D92D2D] w-full animate-pulse transition-all duration-300" />
-        </div>
-      )}
-
-      {/* Page Heading & Refresh Controls */}
-      <div className="pb-6 border-b border-[#B6AA9A]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[26px] sm:text-[30px] font-bold tracking-tight text-[#211E1A] font-sans leading-tight">
-              Platform Administration
-            </h1>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-[#514940]">
-              Centralized platform overview, metrics, activity monitoring, and pending administrative actions.
-            </p>
-          </div>
-
-          {/* Refresh & Freshness Control */}
-          <div className="flex flex-wrap items-center gap-3.5">
-            {/* Freshness Badge */}
-            <div className="flex items-center gap-2 text-[12px] sm:text-[13px]">
-              <span className="text-[#71675D]">
-                Snapshot: <span className="font-mono text-[#211E1A]">{freshness.timeString || 'Loading'}</span>
-              </span>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                  freshness.isStale
-                    ? 'bg-amber-100/70 text-amber-900 border-amber-300'
-                    : 'bg-emerald-100/70 text-emerald-900 border-emerald-300'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 mr-1.5 rounded-full ${
-                    freshness.isStale ? 'bg-amber-600' : 'bg-emerald-600'
-                  }`}
-                  aria-hidden="true"
-                />
-                {freshness.label}
-              </span>
-            </div>
-
-            {/* Dashboard-wide Refresh Button */}
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isRefreshing || isLoading}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-semibold rounded-lg bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A] hover:bg-[#D6D0C8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D92D2D] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              aria-label="Refresh dashboard metrics"
-            >
-              <RefreshIcon isSpinning={isRefreshing} />
-              <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Development Sample Data Banner */}
-        <div className="mt-4 p-3.5 bg-[#C8BBAA] border border-[#B6AA9A] rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-[13px]">
-          <div className="flex items-center gap-2.5 text-[#211E1A]">
-            <span className="shrink-0 font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-[#D92D2D] text-white">
-              Dev Mode
-            </span>
-            <span>
-              <strong>Sample Data Active:</strong> Backend API is currently in development. Metrics and trends are representative development records.
-            </span>
-          </div>
-
-          {refreshNotice && (
-            <span className="shrink-0 text-emerald-800 font-medium animate-fade-in text-[12px]">
-              {refreshNotice}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Error Message if refresh or load failed */}
-      {error && (
-        <div className="mt-4">
-          <ErrorMessage message={error} />
-        </div>
-      )}
-
-      {/* Initial Page Loading State */}
-      {isLoading && !data ? (
-        <div className="py-20 flex flex-col items-center justify-center">
-          <Loader size="large" />
-          <p className="mt-4 text-sm text-[#71675D]">
-            Loading platform administration metrics...
-          </p>
-        </div>
+    <PageContainer title="Dashboard" subtitle="The state of the platform right now.">
+      {loading ? (
+        <DashboardSkeleton />
+      ) : error ? (
+        // Without the overview every number on the page would be a misleading zero.
+        <ErrorMessage message={error} onRetry={load} />
       ) : (
-        <div className="mt-8 space-y-8">
-          {/* Section 2: Four Summary Cards */}
-          <section aria-label="Key Platform Metrics">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6">
-              <SummaryCard
-                title="Total Users"
-                value={data?.summary?.totalUsers || 1280}
-                description="Active learners, instructors, and admins"
-                to="/admin/users"
-                icon={UsersIcon}
-              />
-              <SummaryCard
-                title="Total Courses"
-                value={data?.summary?.totalCourses || 84}
-                description="Published catalog & drafts in creation"
-                to="/admin/approvals"
-                icon={CoursesIcon}
-              />
-              <SummaryCard
-                title="Pending Approvals"
-                value={data?.summary?.pendingApprovals ?? 0}
-                description="Awaiting administrative review"
-                to="/admin/approvals"
-                icon={ApprovalsIcon}
-                badgeText="Action required"
-              />
-              <SummaryCard
-                title="Total Enrollments"
-                value={data?.summary?.totalEnrollments || 4320}
-                description="Cumulative course student signups"
-                to="/admin/reports"
-                icon={EnrollmentsIcon}
-              />
+        <div className="space-y-6">
+          {(courses.pending_review > 0 || overview.open_reports > 0) && (
+            <div className="flex flex-wrap gap-3">
+              {courses.pending_review > 0 && (
+                <Link
+                  to="/admin/approvals"
+                  className={`rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 hover:bg-sky-100 ${FOCUS_RING}`}
+                >
+                  {courses.pending_review} course{courses.pending_review === 1 ? '' : 's'} waiting for review{' '}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              )}
+              {overview.open_reports > 0 && (
+                <Link
+                  to="/admin/reports?tab=moderation"
+                  className={`rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 hover:bg-amber-100 ${FOCUS_RING}`}
+                >
+                  {overview.open_reports} open content report{overview.open_reports === 1 ? '' : 's'}{' '}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              )}
             </div>
-          </section>
+          )}
 
-          {/* Section 3: Activity Chart (2 cols) & Pending Approvals (1 col) */}
-          <section aria-label="Activity and Queue Overview">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 items-start">
-              <div className="lg:col-span-2">
-                <ActivityChart trendsData={data?.trends || {}} />
-              </div>
-              <div className="lg:col-span-1">
-                <PendingApprovalsPanel pendingCourses={data?.pendingApprovals || []} />
-              </div>
-            </div>
-          </section>
-
-          {/* Section 4: Recent Activity (Recent Users and Recent Courses side by side) */}
-          <section aria-label="Recent Platform Records">
-            <RecentActivityPanel
-              users={data?.recentUsers || []}
-              courses={data?.recentCourses || []}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Users"
+              value={users.total ?? 0}
+              hint={`${users.by_role?.learner ?? 0} learners · ${users.by_role?.instructor ?? 0} instructors`}
             />
-          </section>
+            <StatCard
+              label="Published courses"
+              value={courses.by_status?.published ?? 0}
+              hint={`${courses.total ?? 0} courses in total`}
+            />
+            <StatCard
+              label="Enrollments"
+              value={enrollments.total ?? 0}
+              hint={`${enrollments.completed ?? 0} completed`}
+            />
+            <StatCard
+              label="Certificates issued"
+              value={overview.certificates_issued ?? 0}
+              hint="Awarded for completed courses"
+            />
+          </div>
+
+          {analytics ? (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <ChartCard
+                title="New users"
+                total={period.new_users ?? 0}
+                series={series}
+                valueKey="new_users"
+                emptyText="No new sign-ups in the last 30 days."
+              />
+              <ChartCard
+                title="Enrollments"
+                total={period.enrollments ?? 0}
+                series={series}
+                valueKey="enrollments"
+                color="bg-emerald-600/70"
+                emptyText="No new enrollments in the last 30 days."
+              />
+            </div>
+          ) : (
+            <Card padded={false}>
+              <PanelError what="the 30-day charts" onRetry={load} />
+            </Card>
+          )}
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card padded={false}>
+              <PanelHeader title="Waiting for review" to="/admin/approvals" linkLabel="courses waiting for review" />
+              {pending === null ? (
+                <PanelError what="courses waiting for review" onRetry={load} />
+              ) : pending.length === 0 ? (
+                <p className="px-5 py-6 text-sm text-brown-muted">No courses are waiting.</p>
+              ) : (
+                <ul className="divide-y divide-mocha-border/70">
+                  {pending.map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-brown-soft">{c.title}</p>
+                        <p className="text-xs text-brown-muted">
+                          {c.instructorName}
+                          {c.submitted_at && ` · submitted ${formatRelativeTime(c.submitted_at)}`}
+                        </p>
+                      </div>
+                      <Button size="sm" variant="secondary" to={`/admin/review/${c.id}`} className="shrink-0">
+                        Review<span className="sr-only"> {c.title}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card padded={false}>
+              <PanelHeader title="Recent admin activity" to="/admin/activity-logs" linkLabel="admin activity" />
+              {activity === null ? (
+                <PanelError what="recent activity" onRetry={load} />
+              ) : activity.length === 0 ? (
+                <p className="px-5 py-6 text-sm text-brown-muted">Nothing recorded yet.</p>
+              ) : (
+                <ul className="divide-y divide-mocha-border/70">
+                  {activity.map((log) => (
+                    <li key={log.id} className="px-5 py-2.5 text-sm">
+                      <span className="font-medium text-brown-soft">{log.actor_name || 'System'}</span>{' '}
+                      <span className="text-brown-muted">{auditText(log.action)}</span>
+                      <span className="block text-xs text-brown-muted">{formatRelativeTime(log.created_at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
         </div>
       )}
     </PageContainer>

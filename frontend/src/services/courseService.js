@@ -1,102 +1,84 @@
-
 import { apiClient } from './api';
-import {
-  getStoredReview,
-  applyCourseReview,
-  applyCourseReviews,
-} from '../utils/courseReviews';
+import { listFrom, normalizeCourse } from '../utils/course';
+
+const enc = encodeURIComponent;
 
 export const courseService = {
-  // Get all courses
-  getCourses: async (params = {}) => {
+  /** GET /courses -> { courses, total, page, limit, total_pages } with normalized courses. */
+  async listCourses(params = {}) {
     const data = await apiClient('/courses', { params });
-
-    const list = Array.isArray(data)
-      ? data
-      : (data?.courses || data?.items || []);
-
-    return applyCourseReviews(list);
+    const courses = listFrom(data, 'courses').map(normalizeCourse);
+    return {
+      courses,
+      total: data?.total ?? courses.length,
+      page: data?.page ?? 1,
+      totalPages: data?.total_pages ?? 1,
+    };
   },
 
-  // Get a single course
-  getCourseById: async (id) => {
+  /**
+   * Public catalog: published courses only, whoever is signed in.
+   * (For instructors the plain list also includes their own drafts and courses in review.)
+   */
+  listCatalog(params = {}) {
+    return this.listCourses({ ...params, status: 'published' });
+  },
+
+  async getCatalogCourses(params = {}) {
+    return (await this.listCatalog(params)).courses;
+  },
+
+  /** Convenience: just the normalized course array. */
+  async getCourses(params = {}) {
+    return (await this.listCourses(params)).courses;
+  },
+
+  async getCourseById(id) {
     if (!id) return null;
-
-    const data = await apiClient(`/courses/${encodeURIComponent(id)}`);
-
-    if (!data || typeof data !== 'object') return null;
-
-    const review = getStoredReview(id);
-
-    return applyCourseReview(data, review);
+    return normalizeCourse(await apiClient(`/courses/${enc(id)}`));
   },
 
-  // Create a course
-  createCourse: (data) =>
-    apiClient('/courses', {
-      method: 'POST',
-      body: data,
-    }),
-
-  // Update a course
-  updateCourse: (id, data) =>
-    apiClient(`/courses/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: data,
-    }),
-
-  // Delete a course
-  deleteCourse: (id) =>
-    apiClient(`/courses/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
-
-  // Submit a course for approval
-  submitForApproval: (id) =>
-    apiClient(`/courses/${encodeURIComponent(id)}/submit`, {
-      method: 'POST',
-    }),
-
-  // Reopen a course for editing
-  reopenCourse: (id) =>
-    apiClient(`/courses/${encodeURIComponent(id)}/reopen`, {
-      method: 'POST',
-    }),
-
-  // Get course approval history
-  getApprovalHistory: (id) =>
-    apiClient(`/courses/${encodeURIComponent(id)}/approval-history`),
-
-  // ==========================================
-  // SUPER ADMIN: COURSE APPROVAL MANAGEMENT
-  // ==========================================
-
-  // Get courses waiting for approval
-  getPendingCourses: async (params = {}) => {
-    const data = await apiClient('/admin/courses/pending', { params });
-
-    return Array.isArray(data)
-      ? data
-      : (data?.courses || data?.items || []);
+  /** Sections with their lectures, quizzes and assignments, in display order. */
+  async getCurriculum(courseId, { withAssessments = false } = {}) {
+    const sections = listFrom(await apiClient(`/courses/${enc(courseId)}/sections`));
+    return Promise.all(
+      sections.map(async (section) => {
+        const [lectures, quizzes, assignments] = await Promise.all([
+          apiClient(`/sections/${enc(section.id)}/lectures`)
+            .then(listFrom)
+            .catch(() => []),
+          withAssessments
+            ? apiClient(`/sections/${enc(section.id)}/quizzes`)
+                .then(listFrom)
+                .catch(() => [])
+            : [],
+          withAssessments
+            ? apiClient(`/sections/${enc(section.id)}/assignments`)
+                .then(listFrom)
+                .catch(() => [])
+            : [],
+        ]);
+        return { ...section, lectures, quizzes, assignments };
+      })
+    );
   },
 
-  // Approve and publish a course
-  approveCourse: (id) =>
-    apiClient(`/admin/courses/${encodeURIComponent(id)}/approve`, {
-      method: 'POST',
-    }),
+  getReviewSummary: (courseId) => apiClient(`/reviews/courses/${enc(courseId)}/summary`),
+  getReviews: (courseId, params = {}) =>
+    apiClient(`/reviews/courses/${enc(courseId)}`, { params }).then((d) => listFrom(d, 'reviews')),
 
-  // Request changes from the instructor
+  createCourse: (data) => apiClient('/courses', { method: 'POST', body: data }),
+  updateCourse: (id, data) => apiClient(`/courses/${enc(id)}`, { method: 'PUT', body: data }),
+  deleteCourse: (id) => apiClient(`/courses/${enc(id)}`, { method: 'DELETE' }),
+  submitForApproval: (id) => apiClient(`/courses/${enc(id)}/submit`, { method: 'POST' }),
+  reopenCourse: (id) => apiClient(`/courses/${enc(id)}/reopen`, { method: 'POST' }),
+  getApprovalHistory: (id) => apiClient(`/courses/${enc(id)}/approval-history`).then(listFrom),
+
+  // Super Admin approvals
+  getPendingCourses: async (params = {}) =>
+    listFrom(await apiClient('/admin/courses/pending', { params }), 'courses').map(normalizeCourse),
+  approveCourse: (id) => apiClient(`/admin/courses/${enc(id)}/approve`, { method: 'POST' }),
   requestChanges: (id, feedback) =>
-    apiClient(`/admin/courses/${encodeURIComponent(id)}/request-changes`, {
-      method: 'POST',
-      body: { feedback },
-    }),
-
-  // Reject a course
-  rejectCourse: (id, reason) =>
-    apiClient(`/admin/courses/${encodeURIComponent(id)}/reject`, {
-      method: 'POST',
-      body: { reason },
-    }),
+    apiClient(`/admin/courses/${enc(id)}/request-changes`, { method: 'POST', body: { feedback } }),
+  rejectCourse: (id, reason) => apiClient(`/admin/courses/${enc(id)}/reject`, { method: 'POST', body: { reason } }),
 };

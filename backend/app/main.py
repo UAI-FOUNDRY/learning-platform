@@ -16,6 +16,7 @@ from app.api.assignments import router as assignments_router, section_assignment
 from app.api.certificates import router as certificates_router
 from app.api.reviews import router as reviews_router
 from app.api.admin import router as admin_router
+from app.api.instructor_requests import router as instructor_requests_router, admin_router as admin_instructor_requests_router
 from app.api.settings import router as settings_router
 from app.api.qa import router as qa_router
 from app.api.reports import router as reports_router
@@ -99,3 +100,5 @@ app.include_router(uploads_router, prefix="/api/v1/uploads", tags=["Uploads"])
 app.include_router(media_router, prefix="/api/v1", tags=["Lecture media"])
 app.include_router(files_router, prefix="/api/v1/files", tags=["Files"])
 app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin"])
+app.include_router(instructor_requests_router, prefix="/api/v1/instructor-requests", tags=["Instructor access requests"])
+app.include_router(admin_instructor_requests_router, prefix="/api/v1/admin/instructor-requests", tags=["Instructor access requests"])

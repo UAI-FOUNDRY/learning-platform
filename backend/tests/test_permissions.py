@@ -28,6 +28,8 @@ PUBLIC = {
     ("GET", f"{API}/progress/"),
     ("GET", f"{API}/auth"),
     ("POST", f"{API}/auth/register"),
+    ("POST", f"{API}/instructor-requests"),          # apply to teach (no account is created)
+    ("POST", f"{API}/instructor-requests/status"),   # applicant checks own request (needs password)
     ("POST", f"{API}/auth/resend-verification"),
     ("POST", f"{API}/auth/login"),
     ("POST", f"{API}/auth/token"),
@@ -43,6 +45,9 @@ PUBLIC = {
     ("GET", f"{API}/files/{{kind}}/{{path:path}}"),
     ("GET", f"{API}/courses"),
     ("GET", f"{API}/courses/{{course_id}}"),
+    # Course outline (titles only; video URLs stay hidden unless enrolled or free preview)
+    ("GET", f"{API}/courses/{{course_id}}/sections"),
+    ("GET", f"{API}/sections/{{section_id}}/lectures"),
 }
 
 

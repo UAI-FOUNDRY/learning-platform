@@ -1,436 +1,443 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { instructorCourseService } from '../../services/instructorCourseService';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { instructorService } from '../../services/instructorService';
+import CourseWorkspaceHeader from '../../components/instructor/CourseWorkspaceHeader';
+import {
+  AssignmentDialog,
+  LectureDialog,
+  QuizDialog,
+  SectionDialog,
+} from '../../components/instructor/CurriculumDialogs';
+import Button from '../../components/common/Button';
+import Card from '../../components/common/Card';
+import Badge from '../../components/common/Badge';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
+import Icon from '../../components/common/Icon';
+import { formatDate, formatDuration } from '../../utils/formatDate';
+
+function IconButton({ icon, label, onClick, disabled }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="rounded-md p-1.5 text-brown-muted hover:bg-mocha-surface hover:text-brown-soft disabled:opacity-30 disabled:hover:bg-transparent"
+    >
+      <Icon name={icon} className="h-4 w-4" />
+    </button>
+  );
+}
+
+function ItemRow({ icon, title, meta, badges, actions }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-2.5">
+      <Icon name={icon} className="h-4 w-4 shrink-0 text-brown-muted" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm text-brown-soft">{title}</p>
+        {meta && <p className="text-xs text-brown-muted">{meta}</p>}
+      </div>
+      {badges}
+      <div className="flex shrink-0 items-center">{actions}</div>
+    </li>
+  );
+}
 
 export default function Curriculum() {
-  const { id } = useParams();
+  const { id: courseId } = useParams();
   const navigate = useNavigate();
+  const [course, setCourse] = useState(null);
+  const [sections, setSections] = useState(null);
+  const [error, setError] = useState('');
+  const [dialog, setDialog] = useState(null); // { kind, sectionId?, item? }
+  const [toDelete, setToDelete] = useState(null); // { kind, item }
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState('');
 
-  const [courses, setCourses] = useState(() => instructorCourseService.getCourses());
-  const [selectedCourseId, setSelectedCourseId] = useState(id || (courses[0]?.id || 'crs-inst-101'));
-  const [activeCourse, setActiveCourse] = useState(null);
-  const [modules, setModules] = useState([]);
-  const [isAddingSection, setIsAddingSection] = useState(false);
-  const [newSectionTitle, setNewSectionTitle] = useState('');
-  const [addingLectureToModuleId, setAddingLectureToModuleId] = useState(null);
-  const [newLectureTitle, setNewLectureTitle] = useState('');
-  const [newLectureType, setNewLectureType] = useState('Video');
-  const [newLectureDuration, setNewLectureDuration] = useState('20 min');
-  const [saveToast, setSaveToast] = useState(false);
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const [c, curriculum] = await Promise.all([
+        instructorService.getCourse(courseId),
+        instructorService.getCurriculum(courseId),
+      ]);
+      setCourse(c);
+      setSections(curriculum);
+    } catch (err) {
+      setError(err.message);
+      setSections((s) => s || []);
+    }
+  }, [courseId]);
 
   useEffect(() => {
-    const found = instructorCourseService.getCourseById(selectedCourseId);
-    if (found) {
-      setActiveCourse(found);
-      setModules(found.modules || []);
-    }
-  }, [selectedCourseId]);
+    load();
+  }, [load]);
 
-  const handleAddSection = (e) => {
-    e.preventDefault();
-    if (!newSectionTitle.trim()) return;
-
-    const newModule = {
-      id: `mod-${Date.now().toString().slice(-4)}`,
-      title: newSectionTitle.trim(),
-      lessons: []
-    };
-
-    const updated = [...modules, newModule];
-    setModules(updated);
-    setNewSectionTitle('');
-    setIsAddingSection(false);
-    triggerAutoSave(updated);
+  const closeAndReload = () => {
+    setDialog(null);
+    load();
   };
 
-  const handleDeleteSection = (moduleId) => {
-    if (window.confirm('Delete this section and all associated lectures?')) {
-      const updated = modules.filter(m => m.id !== moduleId);
-      setModules(updated);
-      triggerAutoSave(updated);
-    }
-  };
-
-  const handleMoveSection = (index, direction) => {
-    const newIdx = index + direction;
-    if (newIdx < 0 || newIdx >= modules.length) return;
-    const reordered = [...modules];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(newIdx, 0, moved);
-    setModules(reordered);
-    triggerAutoSave(reordered);
-  };
-
-  const handleAddLecture = (moduleId) => {
-    if (!newLectureTitle.trim()) return;
-
-    const newLesson = {
-      id: `les-${Date.now().toString().slice(-4)}`,
-      title: newLectureTitle.trim(),
-      type: newLectureType,
-      duration: newLectureDuration.trim() || '15 min'
-    };
-
-    const updated = modules.map(m => {
-      if (m.id === moduleId) {
-        return {
-          ...m,
-          lessons: [...(m.lessons || []), newLesson]
-        };
-      }
-      return m;
-    });
-
-    setModules(updated);
-    setNewLectureTitle('');
-    setAddingLectureToModuleId(null);
-    triggerAutoSave(updated);
-  };
-
-  const handleDeleteLecture = (moduleId, lessonId) => {
-    const updated = modules.map(m => {
-      if (m.id === moduleId) {
-        return {
-          ...m,
-          lessons: (m.lessons || []).filter(l => l.id !== lessonId)
-        };
-      }
-      return m;
-    });
-    setModules(updated);
-    triggerAutoSave(updated);
-  };
-
-  const handleMoveLecture = (moduleId, lessonIndex, direction) => {
-    const updated = modules.map(m => {
-      if (m.id === moduleId) {
-        const lessons = [...(m.lessons || [])];
-        const newIdx = lessonIndex + direction;
-        if (newIdx < 0 || newIdx >= lessons.length) return m;
-        const [moved] = lessons.splice(lessonIndex, 1);
-        lessons.splice(newIdx, 0, moved);
-        return { ...m, lessons };
-      }
-      return m;
-    });
-    setModules(updated);
-    triggerAutoSave(updated);
-  };
-
-  const triggerAutoSave = (updatedModules) => {
-    if (activeCourse) {
-      instructorCourseService.updateCourse(activeCourse.id, {
-        modules: updatedModules
-      });
-      setSaveToast(true);
-      setTimeout(() => setSaveToast(false), 2500);
+  const move = async (list, index, direction, update) => {
+    const other = index + direction;
+    if (other < 0 || other >= list.length) return;
+    setBusy(true);
+    setError('');
+    try {
+      // Swap positions; use the list position so items with equal order_index still move.
+      await Promise.all([
+        update(list[index].id, { order_index: other }),
+        update(list[other].id, { order_index: index }),
+      ]);
+      await Promise.all(
+        list.map((item, i) =>
+          i !== index && i !== other && item.order_index !== i ? update(item.id, { order_index: i }) : null
+        )
+      );
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const totalLecturesCount = modules.reduce((acc, m) => acc + (m.lessons?.length || 0), 0);
+  const confirmDelete = async () => {
+    const { kind, item } = toDelete;
+    setDeleting(true);
+    try {
+      if (kind === 'section') await instructorService.deleteSection(item.id);
+      if (kind === 'lecture') await instructorService.deleteLecture(item.id);
+      if (kind === 'quiz') await instructorService.deleteQuiz(item.id);
+      if (kind === 'assignment') await instructorService.deleteAssignment(item.id);
+      setToDelete(null);
+      await load();
+    } catch (err) {
+      setError(err.message);
+      setToDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const submitForReview = async () => {
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    try {
+      await instructorService.submitForReview(courseId);
+      await load();
+      setNotice('Sent for review. An administrator will check it before it appears in the catalog.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (sections === null) return <Loader fullPage />;
+
+  const editable = course && (course.status === 'draft' || course.status === 'changes_requested');
+  const lectureCount = sections.reduce((n, s) => n + s.lectures.length, 0);
 
   return (
-    <div className="space-y-6 animate-fade-in font-sans">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#B6AA9A]/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-[#EAE3DA] text-[#D92D2D] border border-[#B6AA9A]">
-              Curriculum Studio
-            </span>
-            <span className="text-xs text-[#71675D]">
-              Structure modules, lectures, and laboratory exercises
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#211E1A] tracking-tight mt-1">
-            Curriculum Builder & Sequencing
-          </h1>
-        </div>
+    <div>
+      {course && (
+        <CourseWorkspaceHeader
+          course={course}
+          actions={
+            editable && (
+              <Button onClick={() => setDialog({ kind: 'section' })}>
+                <Icon name="plus" className="h-4 w-4" /> Add section
+              </Button>
+            )
+          }
+        />
+      )}
 
-        {/* Course Selector Dropdown */}
-        <div className="flex items-center gap-3">
-          <select
-            value={selectedCourseId}
-            onChange={(e) => {
-              setSelectedCourseId(e.target.value);
-              navigate(`/instructor/courses/${e.target.value}/curriculum`);
-            }}
-            className="px-3.5 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] font-bold focus:outline-none focus:border-[#D92D2D] shadow-2xs"
-          >
-            {courses.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.title}
-              </option>
-            ))}
-          </select>
-
-          <Link
-            to={`/instructor/courses/${selectedCourseId}/content`}
-            className="px-4 py-2 bg-[#211E1A] hover:bg-black text-white text-xs font-bold rounded-xl transition-colors shadow-2xs"
-          >
-            Upload Media →
-          </Link>
-        </div>
-      </div>
-
-      {/* Curriculum Summary Metric Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-2xl p-4 shadow-2xs">
-          <p className="text-xs font-bold text-[#71675D] uppercase">Total Sections</p>
-          <p className="text-2xl font-black text-[#211E1A] mt-1">{modules.length}</p>
-        </div>
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-2xl p-4 shadow-2xs">
-          <p className="text-xs font-bold text-[#71675D] uppercase">Total Lectures</p>
-          <p className="text-2xl font-black text-[#211E1A] mt-1">{totalLecturesCount}</p>
-        </div>
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-2xl p-4 shadow-2xs">
-          <p className="text-xs font-bold text-[#71675D] uppercase">Estimated Hours</p>
-          <p className="text-2xl font-black text-[#211E1A] mt-1">{(totalLecturesCount * 0.4).toFixed(1)}h</p>
-        </div>
-        <div className="bg-white border-2 border-[#B6AA9A] rounded-2xl p-4 shadow-2xs">
-          <p className="text-xs font-bold text-[#71675D] uppercase">Status</p>
-          <span className="inline-block mt-2 px-2.5 py-0.5 rounded-full text-xs font-black bg-[#EAE3DA] text-[#211E1A] border border-[#B6AA9A]">
-            {activeCourse?.status || 'Draft'}
-          </span>
-        </div>
-      </div>
-
-      {/* Sections & Lectures Hierarchy Canvas */}
-      <div className="space-y-4">
-        {modules.map((module, mIdx) => (
-          <div
-            key={module.id || mIdx}
-            className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-5 shadow-sm space-y-4 transition-all"
-          >
-            {/* Section Header Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#B6AA9A]/50 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-[#EAE3DA] text-[#211E1A] font-black text-xs flex items-center justify-center border border-[#B6AA9A]">
-                  {mIdx + 1}
-                </span>
-                <h3 className="font-black text-sm sm:text-base text-[#211E1A]">
-                  {module.title}
-                </h3>
-              </div>
-
-              {/* Section Controls */}
-              <div className="flex items-center gap-1.5 self-end sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => handleMoveSection(mIdx, -1)}
-                  disabled={mIdx === 0}
-                  className="p-1.5 rounded-lg bg-[#EAE3DA] hover:bg-[#D6D0C8] disabled:opacity-30 text-[#211E1A] text-xs font-bold border border-[#B6AA9A]"
-                  title="Move section up"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleMoveSection(mIdx, 1)}
-                  disabled={mIdx === modules.length - 1}
-                  className="p-1.5 rounded-lg bg-[#EAE3DA] hover:bg-[#D6D0C8] disabled:opacity-30 text-[#211E1A] text-xs font-bold border border-[#B6AA9A]"
-                  title="Move section down"
-                >
-                  ▼
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteSection(module.id)}
-                  className="px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-50 rounded-lg transition-colors border border-transparent hover:border-red-200"
-                >
-                  Delete Section
-                </button>
-              </div>
-            </div>
-
-            {/* Lectures List */}
-            <div className="space-y-2 pl-2 sm:pl-4">
-              {(module.lessons || []).map((lesson, lIdx) => (
-                <div
-                  key={lesson.id || lIdx}
-                  className="p-3 bg-[#EAE3DA]/50 rounded-2xl border border-[#B6AA9A] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#EAE3DA] transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-mono font-bold text-[#71675D]">
-                      {mIdx + 1}.{lIdx + 1}
-                    </span>
-
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                      lesson.type === 'Coding Exercise'
-                        ? 'bg-amber-900 text-amber-200'
-                        : lesson.type === 'Quiz'
-                        ? 'bg-emerald-900 text-emerald-200'
-                        : lesson.type === 'Article'
-                        ? 'bg-blue-900 text-blue-200'
-                        : 'bg-[#211E1A] text-white'
-                    }`}>
-                      {lesson.type}
-                    </span>
-
-                    <span className="font-bold text-xs sm:text-sm text-[#211E1A]">
-                      {lesson.title}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
-                    <span className="text-xs text-[#71675D] font-mono">
-                      ⏱️ {lesson.duration || '15 min'}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => handleMoveLecture(module.id, lIdx, -1)}
-                      disabled={lIdx === 0}
-                      className="p-1 rounded bg-white hover:bg-stone-100 disabled:opacity-30 text-xs text-[#211E1A] border border-[#B6AA9A]"
-                    >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMoveLecture(module.id, lIdx, 1)}
-                      disabled={lIdx === (module.lessons || []).length - 1}
-                      className="p-1 rounded bg-white hover:bg-stone-100 disabled:opacity-30 text-xs text-[#211E1A] border border-[#B6AA9A]"
-                    >
-                      ▼
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLecture(module.id, lesson.id)}
-                      className="text-[#D92D2D] hover:text-[#B91C1C] font-bold text-xs px-1"
-                      title="Remove lecture"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              {/* Add Lecture Button / Inline Form */}
-              {addingLectureToModuleId === module.id ? (
-                <div className="p-4 bg-white border-2 border-dashed border-[#B6AA9A] rounded-2xl space-y-3 animate-scale-in">
-                  <h4 className="text-xs font-bold text-[#211E1A]">Add New Lecture to Section</h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <input
-                      type="text"
-                      value={newLectureTitle}
-                      onChange={(e) => setNewLectureTitle(e.target.value)}
-                      placeholder="e.g. Distributed Training with FSDP"
-                      className="sm:col-span-6 px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-                    />
-
-                    <select
-                      value={newLectureType}
-                      onChange={(e) => setNewLectureType(e.target.value)}
-                      className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] font-bold focus:outline-none focus:border-[#D92D2D]"
-                    >
-                      <option value="Video">Video Lecture</option>
-                      <option value="Coding Exercise">Coding Exercise</option>
-                      <option value="Quiz">Quiz</option>
-                      <option value="Article">Article / Reading</option>
-                      <option value="Assignment">Assignment</option>
-                    </select>
-
-                    <input
-                      type="text"
-                      value={newLectureDuration}
-                      onChange={(e) => setNewLectureDuration(e.target.value)}
-                      placeholder="Duration (e.g. 25 min)"
-                      className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setAddingLectureToModuleId(null)}
-                      className="px-3 py-1.5 text-xs font-bold text-[#514940] hover:text-[#211E1A]"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddLecture(module.id)}
-                      className="px-4 py-1.5 bg-[#D92D2D] hover:bg-[#B91C1C] text-white text-xs font-bold rounded-xl transition-colors shadow-2xs"
-                    >
-                      Add Lecture
-                    </button>
-                  </div>
-                </div>
+      <div className="mb-4 space-y-3">
+        <ErrorMessage message={error} onRetry={load} />
+        {course && !editable && (
+          <p className="rounded-lg bg-mocha-surface px-4 py-3 text-sm text-brown-muted">
+            {course.status === 'published' ? (
+              <>
+                This course is live, so the curriculum is read-only.{' '}
+                <Link to={`/instructor/courses/${courseId}/edit`} className="font-medium text-burgundy hover:underline">
+                  Reopen it
+                </Link>{' '}
+                to make changes.
+              </>
+            ) : course.status === 'pending_review' ? (
+              'The curriculum is locked while the course is being reviewed.'
+            ) : (
+              'This course can no longer be edited.'
+            )}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {notice}
+          </p>
+        )}
+        {editable && (
+          <div className="flex flex-col gap-3 rounded-lg border border-mocha-border bg-white px-4 py-3 sm:flex-row sm:items-center">
+            <p className="flex-1 text-sm text-brown-muted">
+              {lectureCount === 0 ? (
+                <>
+                  <span className="font-medium text-brown-soft">Not submitted yet.</span> Add at least one section with
+                  a lecture, then send the course for review. Learners can't see it until an administrator approves it.
+                </>
+              ) : course.status === 'changes_requested' ? (
+                <>
+                  <span className="font-medium text-brown-soft">Changes requested.</span> When you've made them, send
+                  the course back for review.
+                </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingLectureToModuleId(module.id);
-                    setNewLectureTitle('');
-                  }}
-                  className="w-full py-2.5 rounded-xl border-2 border-dashed border-[#B6AA9A] text-xs font-bold text-[#514940] hover:text-[#211E1A] hover:bg-[#EAE3DA]/50 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <span>+</span>
-                  <span>Add Lecture / Activity</span>
-                </button>
+                <>
+                  <span className="font-medium text-brown-soft">Not submitted yet.</span> Learners can't see this course
+                  until you send it for review and an administrator approves it.
+                </>
               )}
-            </div>
+            </p>
+            <Button onClick={submitForReview} loading={submitting} disabled={lectureCount === 0 || busy}>
+              {course.status === 'changes_requested' ? 'Resubmit for review' : 'Submit for review'}
+            </Button>
           </div>
-        ))}
-
-        {/* Add New Section Action */}
-        {isAddingSection ? (
-          <form
-            onSubmit={handleAddSection}
-            className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm space-y-4 animate-scale-in"
-          >
-            <h3 className="text-sm font-black text-[#211E1A]">Create New Curriculum Section</h3>
-            <div>
-              <label htmlFor="sec-title" className="block text-xs font-bold text-[#211E1A] mb-1">
-                Section Name & Theme
-              </label>
-              <input
-                id="sec-title"
-                type="text"
-                autoFocus
-                value={newSectionTitle}
-                onChange={(e) => setNewSectionTitle(e.target.value)}
-                placeholder="e.g. Module 4: High-Performance GPU Inference & Quantization"
-                required
-                className="w-full px-3.5 py-2.5 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsAddingSection(false)}
-                className="px-4 py-2 text-xs font-bold text-[#514940] hover:text-[#211E1A]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 bg-[#211E1A] hover:bg-black text-white text-xs font-bold rounded-xl transition-colors shadow-2xs"
-              >
-                Save Section
-              </button>
-            </div>
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsAddingSection(true)}
-            className="w-full py-4 rounded-3xl border-2 border-dashed border-[#B6AA9A] bg-white/70 hover:bg-white text-xs sm:text-sm font-black text-[#211E1A] transition-all hover:scale-101 flex items-center justify-center gap-2 shadow-2xs"
-          >
-            <span>+</span>
-            <span>Add New Section to Curriculum</span>
-          </button>
         )}
       </div>
 
-      {/* Auto-Save Toast Feedback */}
-      {saveToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#211E1A] text-white border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-slide-up">
-          <span className="text-xl">✓</span>
-          <p className="font-extrabold text-xs">Curriculum Changes Saved to Course!</p>
-        </div>
+      {sections.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Icon name="list" />}
+            title="No sections yet"
+            description="Sections group your lectures, quizzes and assignments. Most courses start with an introduction."
+            action={editable && <Button onClick={() => setDialog({ kind: 'section' })}>Add the first section</Button>}
+          />
+        </Card>
+      ) : (
+        <ol className="space-y-4">
+          {sections.map((section, sIndex) => (
+            <li key={section.id}>
+              <Card padded={false}>
+                <div className="flex items-center gap-2 border-b border-mocha-border px-4 py-3">
+                  <h2 className="flex-1 font-medium text-brown-soft">
+                    <span className="text-brown-muted">Section {sIndex + 1}:</span> {section.title}
+                  </h2>
+                  {editable && (
+                    <>
+                      <IconButton
+                        icon="arrowUp"
+                        label="Move section up"
+                        disabled={busy || sIndex === 0}
+                        onClick={() => move(sections, sIndex, -1, instructorService.updateSection)}
+                      />
+                      <IconButton
+                        icon="arrowDown"
+                        label="Move section down"
+                        disabled={busy || sIndex === sections.length - 1}
+                        onClick={() => move(sections, sIndex, 1, instructorService.updateSection)}
+                      />
+                      <IconButton
+                        icon="edit"
+                        label="Rename section"
+                        onClick={() => setDialog({ kind: 'section', item: section })}
+                      />
+                      <IconButton
+                        icon="trash"
+                        label="Delete section"
+                        onClick={() => setToDelete({ kind: 'section', item: section })}
+                      />
+                    </>
+                  )}
+                </div>
+
+                <ul className="divide-y divide-mocha-border/70">
+                  {section.lectures.map((lecture, lIndex) => (
+                    <ItemRow
+                      key={lecture.id}
+                      icon="video"
+                      title={lecture.title}
+                      meta={[
+                        formatDuration(lecture.duration),
+                        lecture.content_url
+                          ? lecture.content_url.includes('/files/')
+                            ? 'Uploaded video'
+                            : 'Link'
+                          : 'No content yet',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      badges={lecture.is_preview && <Badge tone="brand">Preview</Badge>}
+                      actions={
+                        editable && (
+                          <>
+                            <IconButton
+                              icon="arrowUp"
+                              label="Move lecture up"
+                              disabled={busy || lIndex === 0}
+                              onClick={() => move(section.lectures, lIndex, -1, instructorService.updateLecture)}
+                            />
+                            <IconButton
+                              icon="arrowDown"
+                              label="Move lecture down"
+                              disabled={busy || lIndex === section.lectures.length - 1}
+                              onClick={() => move(section.lectures, lIndex, 1, instructorService.updateLecture)}
+                            />
+                            <IconButton
+                              icon="edit"
+                              label="Edit lecture"
+                              onClick={() => setDialog({ kind: 'lecture', sectionId: section.id, item: lecture })}
+                            />
+                            <IconButton
+                              icon="trash"
+                              label="Delete lecture"
+                              onClick={() => setToDelete({ kind: 'lecture', item: lecture })}
+                            />
+                          </>
+                        )
+                      }
+                    />
+                  ))}
+                  {section.quizzes.map((quiz) => (
+                    <ItemRow
+                      key={quiz.id}
+                      icon="checkCircle"
+                      title={quiz.title}
+                      meta={`Quiz · ${quiz.question_count ?? 0} question${quiz.question_count === 1 ? '' : 's'} · pass mark ${quiz.passing_score}%`}
+                      badges={!quiz.question_count && <Badge tone="warning">No questions</Badge>}
+                      actions={
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            to={`/instructor/courses/${courseId}/quiz-builder?quiz=${quiz.id}`}
+                          >
+                            {editable ? 'Questions' : 'View'}
+                          </Button>
+                          {editable && (
+                            <IconButton
+                              icon="trash"
+                              label="Delete quiz"
+                              onClick={() => setToDelete({ kind: 'quiz', item: quiz })}
+                            />
+                          )}
+                        </>
+                      }
+                    />
+                  ))}
+                  {section.assignments.map((assignment) => (
+                    <ItemRow
+                      key={assignment.id}
+                      icon="file"
+                      title={assignment.title}
+                      meta={`Assignment · ${assignment.deadline ? `due ${formatDate(assignment.deadline)}` : 'no deadline'}`}
+                      actions={
+                        editable && (
+                          <>
+                            <IconButton
+                              icon="edit"
+                              label="Edit assignment"
+                              onClick={() => setDialog({ kind: 'assignment', sectionId: section.id, item: assignment })}
+                            />
+                            <IconButton
+                              icon="trash"
+                              label="Delete assignment"
+                              onClick={() => setToDelete({ kind: 'assignment', item: assignment })}
+                            />
+                          </>
+                        )
+                      }
+                    />
+                  ))}
+                  {section.lectures.length + section.quizzes.length + section.assignments.length === 0 && (
+                    <li className="px-4 py-4 text-sm text-brown-muted">This section is empty.</li>
+                  )}
+                </ul>
+
+                {editable && (
+                  <div className="flex flex-wrap gap-2 border-t border-mocha-border px-4 py-3">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setDialog({ kind: 'lecture', sectionId: section.id })}
+                    >
+                      <Icon name="plus" className="h-4 w-4" /> Lecture
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setDialog({ kind: 'quiz', sectionId: section.id })}
+                    >
+                      <Icon name="plus" className="h-4 w-4" /> Quiz
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setDialog({ kind: 'assignment', sectionId: section.id })}
+                    >
+                      <Icon name="plus" className="h-4 w-4" /> Assignment
+                    </Button>
+                  </div>
+                )}
+              </Card>
+            </li>
+          ))}
+        </ol>
       )}
+
+      <SectionDialog
+        isOpen={dialog?.kind === 'section'}
+        onClose={() => setDialog(null)}
+        onSaved={closeAndReload}
+        courseId={courseId}
+        section={dialog?.item}
+      />
+      <LectureDialog
+        isOpen={dialog?.kind === 'lecture'}
+        onClose={() => setDialog(null)}
+        onSaved={closeAndReload}
+        sectionId={dialog?.sectionId}
+        lecture={dialog?.item}
+      />
+      <QuizDialog
+        isOpen={dialog?.kind === 'quiz'}
+        onClose={() => setDialog(null)}
+        sectionId={dialog?.sectionId}
+        quiz={dialog?.item}
+        onSaved={(quiz) =>
+          quiz && !dialog?.item
+            ? navigate(`/instructor/courses/${courseId}/quiz-builder?quiz=${quiz.id}`)
+            : closeAndReload()
+        }
+      />
+      <AssignmentDialog
+        isOpen={dialog?.kind === 'assignment'}
+        onClose={() => setDialog(null)}
+        onSaved={closeAndReload}
+        sectionId={dialog?.sectionId}
+        assignment={dialog?.item}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(toDelete)}
+        onCancel={() => setToDelete(null)}
+        onConfirm={confirmDelete}
+        loading={deleting}
+        title={`Delete this ${toDelete?.kind}?`}
+        message={
+          toDelete?.kind === 'section'
+            ? `"${toDelete?.item.title}" and everything in it will be deleted.`
+            : `"${toDelete?.item.title}" will be deleted. This can't be undone.`
+        }
+        confirmLabel="Delete"
+      />
     </div>
   );
 }

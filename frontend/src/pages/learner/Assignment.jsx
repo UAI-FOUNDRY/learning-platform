@@ -1,249 +1,243 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { learnerService } from '../../services/learnerService';
+import Button from '../../components/common/Button';
+import Card from '../../components/common/Card';
+import Badge from '../../components/common/Badge';
+import Input from '../../components/common/Input';
+import Loader from '../../components/common/Loader';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import { daysUntil, formatDateTime } from '../../utils/formatDate';
+
+const STATUS = {
+  submitted: { label: 'Submitted', tone: 'info' },
+  resubmitted: { label: 'Resubmitted', tone: 'info' },
+  graded: { label: 'Graded', tone: 'success' },
+  late: { label: 'Late', tone: 'warning' },
+};
+
+function DeadlineNote({ deadline }) {
+  if (!deadline) return <span>No deadline</span>;
+  const days = daysUntil(deadline);
+  if (days < 0) return <span className="text-red-700">Closed on {formatDateTime(deadline)}</span>;
+  if (days === 0) return <span className="text-amber-700">Due today, {formatDateTime(deadline)}</span>;
+  return (
+    <span>
+      Due {formatDateTime(deadline)} ({days} day{days === 1 ? '' : 's'} left)
+    </span>
+  );
+}
 
 export default function Assignment() {
   const { assignmentId } = useParams();
+  const [searchParams] = useSearchParams();
+  const courseId = searchParams.get('course');
+  const backTo = courseId ? `/learner/player/${courseId}?assignment=${assignmentId}` : '/learner/my-learning';
 
-  const [assignment, setAssignment] = useState(() =>
-    learnerService.getAssignmentById(assignmentId || 'asm-102')
-  );
-  const [repoUrl, setRepoUrl] = useState('https://github.com/sarahchen/k8s-helm-production-challenge');
-  const [studentNotes, setStudentNotes] = useState('Added HPA resource limits with metrics server and cert-manager Let\'s Encrypt cluster issuer annotations.');
-  const [attachedFiles, setAttachedFiles] = useState(['helm-chart-values.yaml', 'architecture-diagram.png']);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submissionStatus, setSubmissionStatus] = useState('Submitted');
-  const [showSuccessToast, setShowSuccessToast] = useState(false);
+  const [assignment, setAssignment] = useState(null);
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const fileRef = useRef(null);
 
-  useEffect(() => {
-    const loaded = learnerService.getAssignmentById(assignmentId || 'asm-102');
-    setAssignment(loaded);
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const data = await learnerService.getAssignment(assignmentId);
+      setAssignment(data);
+      setLink(data.my_submission?.submission_url || '');
+    } catch (err) {
+      setError(err.message);
+    }
   }, [assignmentId]);
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submission = assignment?.my_submission;
+  const closed = assignment?.deadline && daysUntil(assignment.deadline) < 0;
+
+  const submit = async (e) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    setTimeout(() => {
-      learnerService.submitAssignment(assignment?.id || 'asm-102', {
-        repoUrl,
-        studentNotes,
-        filesCount: attachedFiles.length
-      });
-
-      setIsSubmitting(false);
-      setSubmissionStatus('Submitted');
-      setShowSuccessToast(true);
-      setTimeout(() => setShowSuccessToast(false), 3500);
-    }, 500);
+    setError('');
+    setNotice('');
+    if (!/^https?:\/\/\S+\.\S+/.test(link.trim())) {
+      setError('Enter a full link starting with http:// or https:// (for example a GitHub repo or shared drive file).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await learnerService.submitAssignment(assignmentId, link.trim());
+      setNotice(submission ? 'Your work has been resubmitted.' : 'Your work has been submitted.');
+      setEditing(false);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleAddSampleFile = () => {
-    const fileName = `deployment-artifact-${Date.now().toString().slice(-4)}.yaml`;
-    setAttachedFiles(prev => [...prev, fileName]);
+  const attach = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !submission) return;
+    setUploading(true);
+    setError('');
+    try {
+      await learnerService.uploadSubmissionFile(submission.id, file);
+      setNotice(`${file.name} attached.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const handleRemoveFile = (index) => {
-    setAttachedFiles(prev => prev.filter((_, i) => i !== index));
-  };
+  if (error && !assignment) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <ErrorMessage message={error} onRetry={load} />
+        <Link to={backTo} className="text-sm font-medium text-burgundy hover:underline">
+          ← Back to course
+        </Link>
+      </div>
+    );
+  }
+  if (!assignment) return <Loader fullPage />;
+
+  const status = submission ? STATUS[submission.status] || { label: submission.status, tone: 'neutral' } : null;
+  const showForm = !submission || editing;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in font-sans">
-      {/* Header Bar */}
-      <div className="bg-white border-2 border-[#B6AA9A] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded bg-[#211E1A] text-white">
-              Course Assignment
-            </span>
-            <span className="text-xs text-[#71675D]">
-              {assignment?.courseTitle || 'Kubernetes in Production: Zero to Hero'}
-            </span>
-          </div>
-
-          <h1 className="text-xl font-black text-[#211E1A] mt-1">
-            {assignment?.title || 'Production Helm Chart Deployment Challenge'}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
-            Due in 4 days
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-[#EAE3DA] border border-[#B6AA9A] text-[#211E1A] text-xs font-black">
-            {assignment?.totalMarks || 100} pts
-          </div>
-        </div>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <Link to={backTo} className="text-sm text-brown-muted hover:text-burgundy">
+          ← Back to course
+        </Link>
+        <h1 className="mt-1 text-2xl font-semibold text-brown-soft">{assignment.title}</h1>
+        <p className="mt-1 text-sm text-brown-muted">
+          <DeadlineNote deadline={assignment.deadline} />
+        </p>
       </div>
 
-      {/* Main Grid: Assignment Brief on Left (7 cols), Submission Form on Right (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Instructions & Rubric (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Instructions Card */}
-          <div className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm space-y-4">
-            <h2 className="text-base font-black text-[#211E1A] border-b border-[#B6AA9A]/50 pb-2">
-              Deliverable Brief & Requirements
-            </h2>
+      <Card>
+        <h2 className="text-sm font-semibold text-brown-soft">Instructions</h2>
+        {assignment.instructions ? (
+          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-brown-soft">{assignment.instructions}</p>
+        ) : (
+          <p className="mt-2 text-sm text-brown-muted">The instructor didn't add written instructions.</p>
+        )}
+      </Card>
 
-            <p className="text-xs sm:text-sm text-[#514940] leading-relaxed">
-              {assignment?.description ||
-                'Construct a reusable production-grade Helm v3 chart supporting horizontal pod autoscaling, ingress annotations for TLS termination, and readiness probes.'}
-            </p>
-
-            <div className="p-4 bg-[#EAE3DA]/50 rounded-2xl border border-[#B6AA9A] space-y-2 text-xs">
-              <h3 className="font-extrabold text-[#211E1A]">Submission Guidelines:</h3>
-              <ul className="list-disc list-inside space-y-1 text-[#514940]">
-                <li>Commit your chart hierarchy to a public or institutional Git repository.</li>
-                <li>Ensure all manifests pass `helm lint` and template dry-run validation.</li>
-                <li>Include a concise README with installation values overrides.</li>
-              </ul>
-            </div>
+      {submission && (
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-brown-soft">Your submission</h2>
+            <Badge tone={status.tone}>{status.label}</Badge>
           </div>
-
-          {/* Grading Rubric Card */}
-          <div className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm space-y-4">
-            <h2 className="text-base font-black text-[#211E1A] border-b border-[#B6AA9A]/50 pb-2">
-              Evaluation Rubric Breakdown
-            </h2>
-
-            <div className="space-y-3">
-              {(assignment?.rubric || [
-                { criterion: 'Chart templating structure and values.yaml validation', points: 30 },
-                { criterion: 'Horizontal Pod Autoscaler (HPA) resource metrics integration', points: 25 },
-                { criterion: 'TLS Ingress configuration with cert-manager annotations', points: 25 },
-                { criterion: 'Readiness & liveness probe parameterization', points: 20 }
-              ]).map((r, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-[#EAE3DA]/40 border border-[#B6AA9A] rounded-xl flex items-center justify-between text-xs"
+          <dl className="mt-3 space-y-2 text-sm">
+            <div className="flex flex-wrap gap-x-2">
+              <dt className="text-brown-muted">Link:</dt>
+              <dd>
+                <a
+                  href={submission.submission_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all text-burgundy hover:underline"
                 >
-                  <span className="font-bold text-[#211E1A] max-w-xs">{r.criterion}</span>
-                  <span className="font-black text-[#D92D2D] shrink-0 bg-white px-2 py-0.5 rounded border border-[#B6AA9A]">
-                    {r.points} pts
-                  </span>
-                </div>
-              ))}
+                  {submission.submission_url}
+                </a>
+              </dd>
             </div>
-          </div>
-        </div>
-
-        {/* Right Column: Submission Form & Status (5 cols) */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Status Alert Banner */}
-          <div className="bg-[#EAE3DA] border-2 border-[#B6AA9A] rounded-3xl p-5 shadow-sm space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[#514940]">Submission State:</span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                {submissionStatus}
-              </span>
+            <div className="flex gap-2">
+              <dt className="text-brown-muted">Submitted:</dt>
+              <dd className="text-brown-soft">{formatDateTime(submission.submitted_at)}</dd>
             </div>
-            <p className="text-xs text-[#514940]">
-              Submitted deliverables are queued for faculty evaluation. You may update or resubmit until the deadline.
-            </p>
-          </div>
-
-          {/* Submission Form Card */}
-          <form
-            onSubmit={handleSubmit}
-            className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm space-y-4"
-          >
-            <h3 className="text-base font-black text-[#211E1A] border-b border-[#B6AA9A]/50 pb-2">
-              Submit Your Deliverables
-            </h3>
-
-            {/* Repo URL */}
-            <div>
-              <label htmlFor="repo-url" className="block text-xs font-bold text-[#211E1A] mb-1">
-                Repository or Deliverable URL <span className="text-[#D92D2D]">*</span>
-              </label>
-              <input
-                id="repo-url"
-                type="url"
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/username/repository"
-                required
-                className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-              />
-            </div>
-
-            {/* Attached Files */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-[#211E1A]">Attached Artifacts & Bundles</span>
-                <button
-                  type="button"
-                  onClick={handleAddSampleFile}
-                  className="text-xs font-bold text-[#D92D2D] hover:underline"
-                >
-                  + Add File
-                </button>
+            {submission.resubmission_count > 0 && (
+              <div className="flex gap-2">
+                <dt className="text-brown-muted">Resubmissions:</dt>
+                <dd className="text-brown-soft">{submission.resubmission_count}</dd>
               </div>
+            )}
+          </dl>
 
-              <div className="space-y-1.5">
-                {attachedFiles.map((file, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2 bg-[#EAE3DA]/60 border border-[#B6AA9A] rounded-xl flex items-center justify-between text-xs"
-                  >
-                    <span className="text-[#211E1A] font-mono truncate">{file}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFile(idx)}
-                      className="text-[#D92D2D] font-bold hover:text-[#B91C1C] px-1"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Student Notes */}
-            <div>
-              <label htmlFor="notes" className="block text-xs font-bold text-[#211E1A] mb-1">
-                Submission Notes & Reviewer Commentary
-              </label>
-              <textarea
-                id="notes"
-                value={studentNotes}
-                onChange={(e) => setStudentNotes(e.target.value)}
-                rows={3}
-                placeholder="Describe how to test or verify your implementation..."
-                className="w-full p-2.5 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-              />
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3 bg-[#D92D2D] hover:bg-[#B91C1C] text-white rounded-xl text-xs font-extrabold transition-all shadow-md hover:shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {isSubmitting ? (
-                <span>Uploading Deliverables...</span>
-              ) : (
-                <>
-                  <span>Submit Assignment for Grading</span>
-                  <span>→</span>
-                </>
+          {submission.grade && (
+            <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-sm text-emerald-900">
+                Grade: <span className="font-semibold">{submission.grade}</span>
+              </p>
+              {submission.feedback && (
+                <p className="mt-2 whitespace-pre-line text-sm text-emerald-900">{submission.feedback}</p>
               )}
-            </button>
-          </form>
-        </div>
-      </div>
+              {submission.graded_at && (
+                <p className="mt-2 text-xs text-emerald-800">Graded {formatDateTime(submission.graded_at)}</p>
+              )}
+            </div>
+          )}
 
-      {/* Success Toast Notification */}
-      {showSuccessToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#211E1A] text-white border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-slide-up">
-          <span className="text-2xl">🎉</span>
-          <div>
-            <p className="font-extrabold text-xs">Assignment Submitted Successfully!</p>
-            <p className="text-[10px] text-stone-300">Deliverables recorded for instructor evaluation.</p>
-          </div>
-        </div>
+          {!closed && !editing && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+                Resubmit
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} loading={uploading}>
+                Attach a file
+              </Button>
+              <input ref={fileRef} type="file" className="hidden" onChange={attach} />
+            </div>
+          )}
+          {submission.grade && !closed && !editing && (
+            <p className="mt-2 text-xs text-brown-muted">
+              Resubmitting clears the current grade until it's marked again.
+            </p>
+          )}
+        </Card>
       )}
+
+      {notice && (
+        <p role="status" className="text-sm text-emerald-700">
+          {notice}
+        </p>
+      )}
+      <ErrorMessage message={error} />
+
+      {showForm &&
+        (closed ? (
+          <Card className="text-sm text-brown-muted">
+            The deadline has passed, so this assignment no longer accepts submissions.
+          </Card>
+        ) : (
+          <Card>
+            <form onSubmit={submit} className="space-y-4">
+              <h2 className="text-sm font-semibold text-brown-soft">
+                {submission ? 'Resubmit your work' : 'Submit your work'}
+              </h2>
+              <Input
+                label="Link to your work"
+                type="url"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder="https://github.com/you/project"
+                hint="Share a link the instructor can open, such as a repository or a shared document. You can attach files after submitting."
+              />
+              <div className="flex gap-2">
+                <Button type="submit" loading={submitting}>
+                  {submission ? 'Resubmit' : 'Submit'}
+                </Button>
+                {editing && (
+                  <Button variant="ghost" onClick={() => setEditing(false)}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </form>
+          </Card>
+        ))}
     </div>
   );
 }

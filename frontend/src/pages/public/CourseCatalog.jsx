@@ -1,312 +1,343 @@
-import React, { useState, useMemo } from 'react';
-import PageContainer from '../../components/layout/PageContainer';
-import CourseGrid from '../../components/course/CourseGrid';
-import { useCourses } from '../../hooks/useCourses';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { courseService } from '../../services/courseService';
+import { getCatalogCategories } from '../../services/categoryPublic';
+import CourseCard from '../../components/course/CourseCard';
+import Button from '../../components/common/Button';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import Icon from '../../components/common/Icon';
+import { useDebounce } from '../../hooks/useDebounce';
+import { COURSE_LEVELS } from '../../utils/constants';
+import { useCatalogBase } from '../../hooks/useCatalogBase';
 
-export default function CourseCatalog() {
-  const { courses, loading, error, refetch } = useCourses();
+const PAGE_SIZE = 12;
 
-  // Discovery toolbar states
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [selectedLevel, setSelectedLevel] = useState('All');
-  const [sortBy, setSortBy] = useState('title-asc');
+/** Search box with a dropdown of matching published courses. */
+function CourseSearch({ value, onChange, base }) {
+  const navigate = useNavigate();
+  const debounced = useDebounce(value, 200);
+  const [suggestions, setSuggestions] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const boxRef = useRef(null);
 
-  // Derive unique categories dynamically from real course data
-  const categories = useMemo(() => {
-    if (!courses || courses.length === 0) return [];
-    const set = new Set();
-    courses.forEach((c) => {
-      const name = c.category && typeof c.category === 'object' ? c.category.name : c.category;
-      if (name) set.add(name);
-    });
-    return Array.from(set).sort();
-  }, [courses]);
+  useEffect(() => {
+    const term = debounced.trim();
+    if (term.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    courseService
+      .getCatalogCourses({ search: term, limit: 6 })
+      .then((list) => !cancelled && (setSuggestions(list), setActive(-1)))
+      .catch(() => !cancelled && setSuggestions([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [debounced]);
 
-  // Combined filtering & sorting
-  const filteredAndSortedCourses = useMemo(() => {
-    if (!courses) return [];
+  useEffect(() => {
+    const close = (e) => boxRef.current && !boxRef.current.contains(e.target) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
 
-    // 1. Filter
-    const filtered = courses.filter((course) => {
-      const catName = (course.category && typeof course.category === 'object' ? course.category.name : course.category) || '';
-      const instructorName = (course.instructor && typeof course.instructor === 'object' ? course.instructor.full_name : course.instructor) || '';
-      const level = course.level || '';
-
-      // Category matching
-      const matchesCategory =
-        selectedCategory === 'All' ||
-        catName.toLowerCase() === selectedCategory.toLowerCase();
-
-      // Level matching
-      const matchesLevel =
-        selectedLevel === 'All' ||
-        level.toLowerCase() === selectedLevel.toLowerCase();
-
-      // Search keyword matching (title, description, category, instructor)
-      const q = searchTerm.trim().toLowerCase();
-      const matchesSearch =
-        q === '' ||
-        (course.title && course.title.toLowerCase().includes(q)) ||
-        (course.description && course.description.toLowerCase().includes(q)) ||
-        catName.toLowerCase().includes(q) ||
-        instructorName.toLowerCase().includes(q);
-
-      return matchesCategory && matchesLevel && matchesSearch;
-    });
-
-    // 2. Sort
-    return [...filtered].sort((a, b) => {
-      if (sortBy === 'title-asc') {
-        return (a.title || '').localeCompare(b.title || '');
-      }
-      if (sortBy === 'title-desc') {
-        return (b.title || '').localeCompare(a.title || '');
-      }
-      if (sortBy === 'level-asc') {
-        const order = { beginner: 1, intermediate: 2, advanced: 3 };
-        const orderA = order[(a.level || '').toLowerCase()] || 99;
-        const orderB = order[(b.level || '').toLowerCase()] || 99;
-        return orderA - orderB;
-      }
-      if (sortBy === 'level-desc') {
-        const order = { beginner: 1, intermediate: 2, advanced: 3 };
-        const orderA = order[(a.level || '').toLowerCase()] || 99;
-        const orderB = order[(b.level || '').toLowerCase()] || 99;
-        return orderB - orderA;
-      }
-      return 0;
-    });
-  }, [courses, searchTerm, selectedCategory, selectedLevel, sortBy]);
-
-  // Check if any filter is active
-  const isFiltered =
-    searchTerm.trim() !== '' ||
-    selectedCategory !== 'All' ||
-    selectedLevel !== 'All' ||
-    sortBy !== 'title-asc';
-
-  const handleResetFilters = () => {
-    setSearchTerm('');
-    setSelectedCategory('All');
-    setSelectedLevel('All');
-    setSortBy('title-asc');
+  const go = (course) => {
+    setOpen(false);
+    navigate(`${base}/${course.id}`);
   };
 
+  const onKeyDown = (e) => {
+    if (!open || suggestions.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((i) => (i + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (e.key === 'Enter' && active >= 0) {
+      e.preventDefault();
+      go(suggestions[active]);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  const showList = open && value.trim().length >= 2 && suggestions.length > 0;
+
   return (
-    <PageContainer
-      title="Course Catalog"
-      subtitle="Explore courses, develop practical skills, and find your next learning opportunity."
-    >
-      {/* ============================================================== */}
-      {/* COURSE DISCOVERY TOOLBAR                                       */}
-      {/* ============================================================== */}
-      <div className="bg-mocha-surface border border-cosmic/70 rounded-2xl p-4 sm:p-5 shadow-warm-sm mb-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-          {/* Search Input (5 cols on md) */}
-          <div className="md:col-span-5 relative">
-            <label htmlFor="catalog-search" className="sr-only">
-              Search courses by title, topic, or instructor
-            </label>
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cosmic-dark">
-              <svg className="w-4 h-4 stroke-[2]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-            <input
-              id="catalog-search"
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by title, topic, or instructor..."
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-cosmic bg-[#FAF6EE] text-burgundy text-sm placeholder:text-cosmic-dark/70 focus:outline-none focus:ring-2 focus:ring-burgundy/20 focus:border-burgundy transition-all"
-            />
-            {searchTerm && (
+    <div ref={boxRef} className="relative flex-1">
+      <Icon
+        name="search"
+        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brown-muted"
+      />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        placeholder="Search by title or topic"
+        aria-label="Search courses"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls="course-suggestions"
+        aria-autocomplete="list"
+        autoComplete="off"
+        className="w-full rounded-lg border border-mocha-border bg-white py-2.5 pl-9 pr-3 text-sm focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20"
+      />
+      {showList && (
+        <ul
+          id="course-suggestions"
+          role="listbox"
+          className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-mocha-border bg-white py-1 shadow-lg"
+        >
+          {suggestions.map((course, i) => (
+            <li key={course.id} role="option" aria-selected={i === active}>
               <button
                 type="button"
-                onClick={() => setSearchTerm('')}
-                aria-label="Clear search query"
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-cosmic-dark hover:text-burgundy transition-colors cursor-pointer"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => go(course)}
+                onMouseEnter={() => setActive(i)}
+                className={`flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-sm ${
+                  i === active ? 'bg-mocha-surface' : ''
+                }`}
               >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                <span className="truncate text-brown-soft">{course.title}</span>
+                {course.categoryName && (
+                  <span className="shrink-0 text-xs text-brown-muted">{course.categoryName}</span>
+                )}
               </button>
-            )}
-          </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
-          {/* Category Filter (3 cols on md) */}
-          <div className="md:col-span-3">
-            <label htmlFor="catalog-category" className="sr-only">
-              Filter by category
-            </label>
-            <div className="relative">
-              <select
-                id="catalog-category"
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-cosmic bg-[#FAF6EE] text-burgundy text-sm font-medium focus:outline-none focus:ring-2 focus:ring-burgundy/20 focus:border-burgundy transition-all appearance-none cursor-pointer pr-9"
-              >
-                <option value="All">All Categories</option>
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-              <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-cosmic-dark">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
-          </div>
+export default function CourseCatalog() {
+  const { inShell, base } = useCatalogBase();
+  const [fallback, setFallback] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [query, setQuery] = useState(searchParams.get('search') || '');
+  const debouncedQuery = useDebounce(query, 350);
+  const category = searchParams.get('category') || '';
+  const level = searchParams.get('level') || '';
 
-          {/* Difficulty Level Filter (2 cols on md) */}
-          <div className="md:col-span-2">
-            <label htmlFor="catalog-level" className="sr-only">
-              Filter by difficulty level
-            </label>
-            <div className="relative">
-              <select
-                id="catalog-level"
-                value={selectedLevel}
-                onChange={(e) => setSelectedLevel(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-cosmic bg-[#FAF6EE] text-burgundy text-sm font-medium focus:outline-none focus:ring-2 focus:ring-burgundy/20 focus:border-burgundy transition-all appearance-none cursor-pointer pr-9"
-              >
-                <option value="All">All Levels</option>
-                <option value="Beginner">Beginner</option>
-                <option value="Intermediate">Intermediate</option>
-                <option value="Advanced">Advanced</option>
-              </select>
-              <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-cosmic-dark">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
-          </div>
+  const [categories, setCategories] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
 
-          {/* Sort By Field (2 cols on md) */}
-          <div className="md:col-span-2">
-            <label htmlFor="catalog-sort" className="sr-only">
-              Sort courses
-            </label>
-            <div className="relative">
-              <select
-                id="catalog-sort"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-cosmic bg-[#FAF6EE] text-burgundy text-sm font-medium focus:outline-none focus:ring-2 focus:ring-burgundy/20 focus:border-burgundy transition-all appearance-none cursor-pointer pr-9"
-              >
-                <option value="title-asc">Title: A to Z</option>
-                <option value="title-desc">Title: Z to A</option>
-                <option value="level-asc">Level: Beginner first</option>
-                <option value="level-desc">Level: Advanced first</option>
-              </select>
-              <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-cosmic-dark">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
+  useEffect(() => {
+    getCatalogCategories()
+      .then(setCategories)
+      .catch(() => setCategories([]));
+  }, []);
 
-        {/* Results Counter & Active Filter Reset Bar */}
-        <div className="mt-3.5 pt-3.5 border-t border-cosmic/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="text-brown-soft font-medium">
-            Showing <span className="font-bold text-burgundy">{filteredAndSortedCourses.length}</span> of {courses ? courses.length : 0} courses
-          </div>
+  // Keep the search box in the URL so results can be shared and survive refresh.
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (debouncedQuery.trim()) next.set('search', debouncedQuery.trim());
+    else next.delete('search');
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [debouncedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
-          {isFiltered && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1.5 font-semibold text-burgundy hover:text-burgundy-hover hover:underline cursor-pointer transition-colors"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-              <span>Reset all filters</span>
-            </button>
-          )}
-        </div>
+  const fetchPage = useCallback(
+    async (pageNumber) => {
+      // Ask for one extra course to know whether there is another page.
+      const { courses: list } = await courseService.listCatalog({
+        page: pageNumber,
+        limit: PAGE_SIZE + 1,
+        search: searchParams.get('search') || undefined,
+        category_id: category || undefined,
+        level: level || undefined,
+      });
+      return { items: list.slice(0, PAGE_SIZE), more: list.length > PAGE_SIZE };
+    },
+    [searchParams, category, level]
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const { items, more } = await fetchPage(1);
+      setCourses(items);
+      setHasMore(more);
+      setPage(1);
+    } catch (err) {
+      setError(err.message);
+      setCourses([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [fetchPage]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // When a search finds nothing, offer other published courses instead of a dead end.
+  const noResults = !loading && courses.length === 0;
+  useEffect(() => {
+    if (!noResults || fallback.length > 0) return;
+    courseService
+      .getCatalogCourses({ limit: inShell ? 3 : 4 })
+      .then(setFallback)
+      .catch(() => setFallback([]));
+  }, [noResults]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Uses `skip` rather than `page`: page N with limit PAGE_SIZE + 1 would overlap the previous page.
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const { courses: list } = await courseService.listCatalog({
+        skip: page * PAGE_SIZE,
+        limit: PAGE_SIZE + 1,
+        search: searchParams.get('search') || undefined,
+        category_id: category || undefined,
+        level: level || undefined,
+      });
+      setCourses((prev) => [...prev, ...list.slice(0, PAGE_SIZE)]);
+      setHasMore(list.length > PAGE_SIZE);
+      setPage((p) => p + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const setFilter = (key, value) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next);
+  };
+
+  const clearAll = () => {
+    setQuery('');
+    setSearchParams({});
+  };
+
+  const filtered = Boolean(searchParams.get('search') || category || level);
+  const selectClass =
+    'rounded-lg border border-mocha-border bg-white px-3 py-2.5 text-sm text-brown-soft focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20';
+
+  return (
+    <div className={inShell ? '' : 'mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8'}>
+      <div className="max-w-2xl">
+        <h1
+          className={
+            inShell
+              ? 'text-2xl font-semibold text-brown-soft'
+              : 'font-serif text-3xl font-semibold text-brown-soft sm:text-4xl'
+          }
+        >
+          Browse courses
+        </h1>
+        <p className={`text-brown-muted ${inShell ? 'mt-1 text-sm' : 'mt-2'}`}>
+          Every course is free to join. Pick one and start today.
+        </p>
       </div>
 
-      {/* ============================================================== */}
-      {/* LOADING STATE                                                  */}
-      {/* ============================================================== */}
-      {loading && (
-        <div className="py-20 text-center text-brown-soft">
-          <div className="inline-block w-8 h-8 rounded-full border-2 border-burgundy border-t-transparent animate-spin mb-3" />
-          <p className="text-sm font-medium">Loading course catalog...</p>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* ERROR STATE                                                    */}
-      {/* ============================================================== */}
-      {!loading && error && (
-        <div
-          className="p-8 sm:p-12 rounded-2xl bg-mocha-surface border border-[#E8A08A] text-center max-w-lg mx-auto shadow-warm-sm"
-          role="alert"
+      <div className={`flex flex-col gap-3 md:flex-row ${inShell ? 'mt-6' : 'mt-8'}`}>
+        <CourseSearch value={query} onChange={setQuery} base={base} />
+        <select
+          value={category}
+          onChange={(e) => setFilter('category', e.target.value)}
+          aria-label="Category"
+          className={selectClass}
         >
-          <div className="w-12 h-12 rounded-xl bg-[#FFF0F0] border border-[#E8A08A] text-burgundy flex items-center justify-center mx-auto mb-3 shadow-xs">
-            <svg className="w-6 h-6 stroke-[1.8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-            </svg>
-          </div>
-          <h3 className="font-serif font-bold text-burgundy text-lg">Unable to load courses</h3>
-          <p className="text-xs sm:text-sm text-brown-soft mt-1.5 leading-relaxed">
-            {error}
-          </p>
-          <button
-            type="button"
-            onClick={refetch}
-            className="mt-5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover active:scale-95 transition-all shadow-warm-sm cursor-pointer"
-          >
-            Try Again
-          </button>
-        </div>
-      )}
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={level}
+          onChange={(e) => setFilter('level', e.target.value)}
+          aria-label="Level"
+          className={selectClass}
+        >
+          <option value="">Any level</option>
+          {COURSE_LEVELS.map((l) => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+        {filtered && (
+          <Button variant="ghost" onClick={clearAll}>
+            Clear
+          </Button>
+        )}
+      </div>
 
-      {/* ============================================================== */}
-      {/* EMPTY RESULTS STATE                                            */}
-      {/* ============================================================== */}
-      {!loading && !error && filteredAndSortedCourses.length === 0 && (
-        <div className="p-8 sm:p-12 rounded-2xl bg-mocha-surface border border-cosmic/70 text-center max-w-md mx-auto shadow-warm-sm">
-          <div className="w-12 h-12 rounded-xl bg-mocha border border-cosmic text-burgundy flex items-center justify-center mx-auto mb-3 shadow-xs">
-            <svg className="w-6 h-6 stroke-[1.8]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </div>
-          <h3 className="font-serif font-bold text-burgundy text-lg">
-            {courses.length === 0 ? 'No courses published yet' : 'No matching courses found'}
-          </h3>
-          <p className="text-xs sm:text-sm text-brown-soft mt-1.5 leading-relaxed">
-            {courses.length === 0
-              ? 'There are currently no published courses in the catalog. Please check back soon.'
-              : "We couldn't find any courses matching your current search or filters. Try adjusting your criteria or reset your filters."}
-          </p>
-          {isFiltered && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="mt-5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-burgundy hover:bg-burgundy-hover active:scale-95 transition-all shadow-warm-sm cursor-pointer"
+      <div className="mt-8">
+        <ErrorMessage message={error} onRetry={load} />
+        {loading ? (
+          <Loader />
+        ) : courses.length === 0 && !error ? (
+          <EmptyState
+            icon={<Icon name="search" />}
+            title={filtered ? 'No courses match your search' : 'No courses published yet'}
+            description={
+              filtered ? 'Try different words or remove a filter.' : 'Check back soon. New courses are added regularly.'
+            }
+            action={
+              filtered && (
+                <Button variant="secondary" onClick={clearAll}>
+                  Clear filters
+                </Button>
+              )
+            }
+          />
+        ) : null}
+        {!loading && courses.length === 0 && !error && filtered && fallback.length > 0 && (
+          <section className="mt-10">
+            <h2 className="text-lg font-semibold text-brown-soft">You might like</h2>
+            <div
+              className={`mt-4 grid gap-6 sm:grid-cols-2 ${inShell ? 'xl:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-4'}`}
             >
-              Reset All Filters
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* COURSE GRID (Responsive 3-column layout on desktop)            */}
-      {/* ============================================================== */}
-      {!loading && !error && filteredAndSortedCourses.length > 0 && (
-        <CourseGrid courses={filteredAndSortedCourses} />
-      )}
-    </PageContainer>
+              {fallback.map((course) => (
+                <CourseCard key={course.id} course={course} />
+              ))}
+            </div>
+          </section>
+        )}
+        {loading || (courses.length === 0 && !error) ? null : (
+          <>
+            <div
+              className={`grid gap-6 sm:grid-cols-2 ${inShell ? 'xl:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-4'}`}
+            >
+              {courses.map((course) => (
+                <CourseCard key={course.id} course={course} />
+              ))}
+            </div>
+            {hasMore && (
+              <div className="mt-10 flex justify-center">
+                <Button variant="secondary" onClick={loadMore} loading={loadingMore}>
+                  Load more courses
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

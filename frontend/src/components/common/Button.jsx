@@ -1,16 +1,68 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
-export default function Button({ children, type = 'button', variant = 'primary', className = '', ...props }) {
-  const base = 'px-4 py-2 rounded-lg font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
-  const variants = {
-    primary: 'bg-[#D92D2D] text-white hover:bg-[#B91C1C] focus-visible:ring-[#D92D2D] focus-visible:ring-offset-[#E2DCD4]',
-    secondary: 'bg-[#EAE3DA] text-[#211E1A] hover:bg-[#C8BBAA] border border-[#B6AA9A] focus-visible:ring-[#D92D2D]',
-    outline: 'border border-[#B6AA9A] text-[#211E1A] hover:bg-[#EAE3DA] focus-visible:ring-[#D92D2D]',
-    danger: 'bg-[#B91C1C] text-white hover:bg-[#991B1B] focus-visible:ring-[#B91C1C]'
-  };
+const VARIANTS = {
+  primary: 'bg-burgundy text-white hover:bg-burgundy-hover focus-visible:ring-burgundy/40',
+  secondary:
+    'bg-white text-brown-soft border border-mocha-border hover:bg-mocha-surface focus-visible:ring-burgundy/30',
+  outline: 'border border-burgundy/40 text-burgundy hover:bg-burgundy/5 focus-visible:ring-burgundy/30',
+  ghost: 'text-brown-muted hover:bg-mocha-surface hover:text-brown-soft focus-visible:ring-burgundy/30',
+  danger: 'bg-red-700 text-white hover:bg-red-800 focus-visible:ring-red-700/40',
+};
+
+const SIZES = {
+  sm: 'px-3 py-1.5 text-sm',
+  md: 'px-4 py-2 text-sm',
+  lg: 'px-5 py-2.5 text-base',
+};
+
+/**
+ * Shared button. Pass `to` to render a router Link with the same styling.
+ */
+export default function Button({
+  children,
+  type = 'button',
+  variant = 'primary',
+  size = 'md',
+  loading = false,
+  to,
+  className = '',
+  disabled,
+  ...props
+}) {
+  const classes = [
+    'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors',
+    'focus:outline-none focus-visible:ring-2 disabled:opacity-50 disabled:cursor-not-allowed',
+    VARIANTS[variant] || VARIANTS.primary,
+    SIZES[size] || SIZES.md,
+    className,
+  ].join(' ');
+
+  if (to && (disabled || loading)) {
+    // Links can't be disabled, so render an inert element that looks the same.
+    return (
+      <span className={`${classes} pointer-events-none opacity-50`} aria-disabled="true">
+        {children}
+      </span>
+    );
+  }
+
+  if (to) {
+    return (
+      <Link to={to} className={classes} {...props}>
+        {children}
+      </Link>
+    );
+  }
 
   return (
-    <button type={type} className={`${base} ${variants[variant] || variants.primary} ${className}`} {...props}>
+    <button type={type} className={classes} disabled={disabled || loading} {...props}>
+      {loading && (
+        <span
+          className="h-4 w-4 rounded-full border-2 border-current border-r-transparent animate-spin"
+          aria-hidden="true"
+        />
+      )}
       {children}
     </button>
   );

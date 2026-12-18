@@ -1,213 +1,199 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { instructorService } from '../../services/instructorService';
 import PageContainer from '../../components/layout/PageContainer';
-import { instructorCourseService } from '../../services/instructorCourseService';
+import Card from '../../components/common/Card';
+import StatCard from '../../components/common/StatCard';
+import BarChart from '../../components/common/BarChart';
+import ProgressBar from '../../components/common/ProgressBar';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
 
-export default function InstructorAnalytics() {
-  const stats = instructorCourseService.getDashboardStats();
-  const courses = instructorCourseService.getCourses();
+const PERIODS = [
+  [30, 'Last 30 days'],
+  [90, 'Last 90 days'],
+  [365, 'Last year'],
+];
 
-  const publishedCourses = courses.filter(c => c.status === 'Published');
+function CourseBreakdown({ courseId, days }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
+  useEffect(() => {
+    setData(null);
+    setError('');
+    instructorService
+      .getCourseAnalytics(courseId, days)
+      .then(setData)
+      .catch((err) => setError(err.message));
+  }, [courseId, days]);
+
+  if (error) return <ErrorMessage message={error} />;
+  if (!data) return <Loader />;
+
+  const s = data.summary || {};
   return (
-    <PageContainer>
-      {/* Header */}
-      <div className="pb-6 border-b border-[#B6AA9A] animate-slide-up">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs uppercase font-extrabold tracking-wider px-2.5 py-0.5 rounded bg-[#EAE3DA] text-[#D92D2D] border border-[#B6AA9A]">
-                Faculty Insights
-              </span>
-              <span className="text-xs font-semibold text-[#71675D]">
-                Learning Outcomes & Analytics
-              </span>
-            </div>
-            <h1 className="mt-2 text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#211E1A] font-sans leading-tight">
-              Course Analytics & Student Growth
-            </h1>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-[#514940] max-w-3xl">
-              Track student retention, lecture engagement, coding test completion rates, and curriculum rating distributions.
-            </p>
-          </div>
-        </div>
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Enrolled" value={s.enrollments ?? 0} />
+        <StatCard label="Average progress" value={`${Math.round(s.average_progress_percent ?? 0)}%`} />
+        <StatCard label="Completion rate" value={`${s.completion_rate ?? 0}%`} />
+        <StatCard label="Certificates issued" value={s.certificates_issued ?? 0} />
       </div>
 
-      <div className="mt-8 space-y-8 animate-slide-up">
-        {/* Top 4 Metric Highlights */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          <div className="p-5 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs interactive-card hover-lift">
-            <span className="text-xs font-bold text-[#514940] uppercase tracking-wider">
-              Enrolled Learners
-            </span>
-            <p className="text-3xl font-extrabold text-[#211E1A] mt-1">
-              {stats.totalStudents.toLocaleString()}
-            </p>
-            <p className="text-xs text-emerald-800 font-bold mt-1">
-              ↑ 24% enrollment increase this term
-            </p>
-          </div>
+      {(data.lectures || []).length > 0 && (
+        <Card>
+          <h3 className="text-sm font-semibold text-brown-soft">Where learners stop</h3>
+          <p className="mt-0.5 text-xs text-brown-muted">Share of enrolled learners who finished each lecture.</p>
+          <ul className="mt-4 space-y-3">
+            {data.lectures.map((l) => (
+              <li key={l.lecture_id}>
+                <div className="flex justify-between gap-3 text-sm">
+                  <span className="truncate text-brown-soft">
+                    <span className="text-brown-muted">{l.section_title} · </span>
+                    {l.title}
+                  </span>
+                  <span className="shrink-0 text-brown-muted">{l.completion_rate}%</span>
+                </div>
+                <ProgressBar value={l.completion_rate} className="mt-1" label={l.title} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
-          <div className="p-5 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs interactive-card hover-lift">
-            <span className="text-xs font-bold text-[#514940] uppercase tracking-wider">
-              Curriculum Completion
-            </span>
-            <p className="text-3xl font-extrabold text-[#211E1A] mt-1">
-              {stats.completionRate}%
-            </p>
-            <div className="w-full bg-[#EAE3DA] h-2 rounded-full overflow-hidden mt-2 border border-[#B6AA9A]">
-              <div style={{ width: `${stats.completionRate}%` }} className="bg-emerald-700 h-full rounded-full" />
-            </div>
-          </div>
-
-          <div className="p-5 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs interactive-card hover-lift">
-            <span className="text-xs font-bold text-[#514940] uppercase tracking-wider">
-              Average Evaluation Score
-            </span>
-            <p className="text-3xl font-extrabold text-[#211E1A] mt-1">
-              94.2%
-            </p>
-            <p className="text-xs text-[#514940] mt-1">
-              Across automated coding & quizzes
-            </p>
-          </div>
-
-          <div className="p-5 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs interactive-card hover-lift">
-            <span className="text-xs font-bold text-[#514940] uppercase tracking-wider">
-              Student Sentiment
-            </span>
-            <p className="text-3xl font-extrabold text-amber-600 mt-1">
-              ★ {stats.averageRating}
-            </p>
-            <p className="text-xs text-[#514940] mt-1">
-              98.2% positive student feedback
-            </p>
-          </div>
-        </div>
-
-        {/* Course-by-Course Performance Breakdown */}
-        <section className="bg-white border border-[#B6AA9A] rounded-xl overflow-hidden shadow-xs">
-          <div className="p-5 bg-[#EAE3DA] border-b border-[#B6AA9A] flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-extrabold text-[#211E1A]">
-                Published Course Performance Matrix
-              </h2>
-              <p className="text-xs text-[#514940] mt-0.5">
-                Detailed retention, ratings, and active enrollment metrics per catalog course.
-              </p>
-            </div>
-            <span className="text-xs font-bold text-[#71675D]">
-              {publishedCourses.length} active courses
-            </span>
-          </div>
-
+      {(data.quizzes || []).length > 0 && (
+        <Card padded={false}>
+          <h3 className="px-5 pt-4 text-sm font-semibold text-brown-soft">Quizzes</h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-[#EAE3DA]/50 border-b border-[#B6AA9A]/50 text-[#211E1A] uppercase tracking-wider text-[11px]">
-                <tr>
-                  <th scope="col" className="py-3 px-4 font-extrabold">Course Title</th>
-                  <th scope="col" className="py-3 px-4 font-extrabold">Students</th>
-                  <th scope="col" className="py-3 px-4 font-extrabold">Sections</th>
-                  <th scope="col" className="py-3 px-4 font-extrabold">Completion Rate</th>
-                  <th scope="col" className="py-3 px-4 font-extrabold">Rating</th>
+            <table className="mt-2 w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-brown-muted">
+                  <th className="px-5 py-2 font-medium">Quiz</th>
+                  <th className="px-3 py-2 text-right font-medium">Attempts</th>
+                  <th className="px-3 py-2 text-right font-medium">Average</th>
+                  <th className="px-5 py-2 text-right font-medium">Pass rate</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#B6AA9A]/40 text-[#514940]">
-                {publishedCourses.map((course) => {
-                  const rate = course.id === 'crs-inst-101' ? 82 : 74;
-                  return (
-                    <tr key={course.id} className="hover:bg-[#EAE3DA]/30 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-[#211E1A]">
-                        {course.title}
-                        <span className="block text-[11px] font-normal text-[#71675D]">{course.category}</span>
-                      </td>
-                      <td className="py-3.5 px-4 font-bold text-[#211E1A]">
-                        {course.enrolledCount} learners
-                      </td>
-                      <td className="py-3.5 px-4 font-mono">
-                        {(course.modules || []).length} sections
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-[#211E1A]">{rate}%</span>
-                          <div className="w-24 bg-[#EAE3DA] h-2 rounded-full overflow-hidden border border-[#B6AA9A]">
-                            <div style={{ width: `${rate}%` }} className="bg-emerald-600 h-full" />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-bold text-amber-600">
-                        ★ {course.rating.toFixed(1)} ({course.ratingCount})
-                      </td>
-                    </tr>
-                  );
-                })}
+              <tbody>
+                {data.quizzes.map((q) => (
+                  <tr key={q.quiz_id} className="border-t border-mocha-border/70">
+                    <td className="px-5 py-2.5 text-brown-soft">{q.title}</td>
+                    <td className="px-3 py-2.5 text-right">{q.attempts}</td>
+                    <td className="px-3 py-2.5 text-right">{q.average_score != null ? `${q.average_score}%` : '—'}</td>
+                    <td className="px-5 py-2.5 text-right">{q.pass_rate}%</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
+      )}
+    </div>
+  );
+}
 
-        {/* Coding Workspace vs Video Engagement Insights */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="p-6 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs">
-            <h3 className="text-base font-extrabold text-[#211E1A]">
-              Integrated Coding Workspace Analytics
-            </h3>
-            <p className="text-xs text-[#514940] mt-0.5">
-              Automated code evaluation and sandbox execution metrics
-            </p>
-            <div className="mt-5 space-y-4 text-xs">
-              <div>
-                <div className="flex justify-between mb-1 font-bold text-[#211E1A]">
-                  <span>First-Attempt Pass Rate</span>
-                  <span>78%</span>
-                </div>
-                <div className="w-full bg-[#EAE3DA] h-2.5 rounded-full overflow-hidden border border-[#B6AA9A]">
-                  <div style={{ width: '78%' }} className="bg-[#D92D2D] h-full" />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between mb-1 font-bold text-[#211E1A]">
-                  <span>Retry Success Rate (after automated feedback)</span>
-                  <span>96%</span>
-                </div>
-                <div className="w-full bg-[#EAE3DA] h-2.5 rounded-full overflow-hidden border border-[#B6AA9A]">
-                  <div style={{ width: '96%' }} className="bg-emerald-700 h-full" />
-                </div>
-              </div>
-            </div>
-          </div>
+export default function InstructorAnalytics() {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [courseId, setCourseId] = useState('');
+  const [error, setError] = useState('');
 
-          <div className="p-6 bg-[#C8BBAA] border border-[#B6AA9A] rounded-xl shadow-xs">
-            <h3 className="text-base font-extrabold text-[#211E1A]">
-              Student Rating Distribution
-            </h3>
-            <p className="text-xs text-[#514940] mt-0.5">
-              Verified learner satisfaction across 102 reviews
-            </p>
-            <div className="mt-5 space-y-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-12 font-bold text-[#211E1A]">5 Stars</span>
-                <div className="flex-1 bg-[#EAE3DA] h-2 rounded-full overflow-hidden border border-[#B6AA9A]">
-                  <div style={{ width: '88%' }} className="bg-amber-500 h-full" />
-                </div>
-                <span className="font-mono text-[#71675D] w-8 text-right">88%</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-12 font-bold text-[#211E1A]">4 Stars</span>
-                <div className="flex-1 bg-[#EAE3DA] h-2 rounded-full overflow-hidden border border-[#B6AA9A]">
-                  <div style={{ width: '10%' }} className="bg-amber-500 h-full" />
-                </div>
-                <span className="font-mono text-[#71675D] w-8 text-right">10%</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-12 font-bold text-[#211E1A]">3 Stars</span>
-                <div className="flex-1 bg-[#EAE3DA] h-2 rounded-full overflow-hidden border border-[#B6AA9A]">
-                  <div style={{ width: '2%' }} className="bg-amber-500 h-full" />
-                </div>
-                <span className="font-mono text-[#71675D] w-8 text-right">2%</span>
-              </div>
-            </div>
-          </div>
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setData(await instructorService.getAnalytics(days));
+    } catch (err) {
+      setError(err.message);
+      setData({ summary: {}, series: [], courses: [] });
+    }
+  }, [days]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!data) return <Loader fullPage />;
+  const s = data.summary || {};
+  const courses = data.courses || [];
+
+  return (
+    <PageContainer
+      title="Analytics"
+      actions={
+        <select
+          value={days}
+          onChange={(e) => setDays(Number(e.target.value))}
+          aria-label="Period"
+          className="rounded-lg border border-mocha-border bg-white px-3 py-2 text-sm"
+        >
+          {PERIODS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      }
+    >
+      <div className="space-y-6">
+        <ErrorMessage message={error} onRetry={load} />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatCard label="Learners enrolled" value={s.total_enrollments ?? 0} />
+          <StatCard label="Completions" value={s.completions ?? 0} hint={`${s.completion_rate ?? 0}% of learners`} />
+          <StatCard label="Certificates issued" value={s.certificates_issued ?? 0} />
+          <StatCard
+            label="Average rating"
+            value={s.average_rating ? s.average_rating.toFixed(1) : '—'}
+            hint={`${s.review_count ?? 0} reviews`}
+          />
         </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <h2 className="text-sm font-semibold text-brown-soft">New enrollments</h2>
+            <div className="mt-4">
+              <BarChart data={data.series || []} valueKey="enrollments" label="New enrollments" />
+            </div>
+          </Card>
+          <Card>
+            <h2 className="text-sm font-semibold text-brown-soft">Completions</h2>
+            <div className="mt-4">
+              <BarChart data={data.series || []} valueKey="completions" label="Completions" color="bg-emerald-600/70" />
+            </div>
+          </Card>
+        </div>
+
+        {courses.length === 0 ? (
+          <Card>
+            <EmptyState title="No courses yet" description="Analytics appear once you have courses with learners." />
+          </Card>
+        ) : (
+          <Card>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-sm font-semibold text-brown-soft">Course breakdown</h2>
+              <select
+                value={courseId}
+                onChange={(e) => setCourseId(e.target.value)}
+                aria-label="Course"
+                className="rounded-lg border border-mocha-border bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Choose a course…</option>
+                {courses.map((c) => (
+                  <option key={c.course_id} value={c.course_id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="mt-5">
+              {courseId ? (
+                <CourseBreakdown courseId={courseId} days={days} />
+              ) : (
+                <p className="text-sm text-brown-muted">Pick a course to see lecture completion and quiz results.</p>
+              )}
+            </div>
+          </Card>
+        )}
       </div>
     </PageContainer>
   );

@@ -1,34 +1,38 @@
-import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
-import InstructorNavbar from '../components/instructor/InstructorNavbar';
-import InstructorSidebar from '../components/instructor/InstructorSidebar';
+import React from 'react';
+import DashboardShell from '../components/layout/DashboardShell';
+
+const NAV = {
+  homePath: '/instructor/dashboard',
+  profilePath: '/instructor/profile',
+  notificationsPath: '/instructor/notifications',
+  storageKey: 'learnspace_instructor_sidebar_collapsed',
+  groups: [
+    {
+      items: [
+        { to: '/instructor/dashboard', label: 'Dashboard', icon: 'home' },
+        { to: '/instructor/courses', label: 'My courses', icon: 'book', end: true },
+        { to: '/instructor/courses/new', label: 'New course', icon: 'plus' },
+      ],
+    },
+    {
+      title: 'Teaching',
+      items: [
+        { to: '/instructor/coding', label: 'Coding exercises', icon: 'code' },
+        { to: '/instructor/submissions', label: 'Submissions', icon: 'inbox' },
+        { to: '/instructor/announcements', label: 'Announcements', icon: 'megaphone' },
+        { to: '/instructor/analytics', label: 'Analytics', icon: 'chart' },
+      ],
+    },
+    {
+      title: 'Account',
+      items: [
+        { to: '/instructor/notifications', label: 'Notifications', icon: 'bell' },
+        { to: '/instructor/profile', label: 'Profile', icon: 'user' },
+      ],
+    },
+  ],
+};
 
 export default function InstructorLayout() {
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-
-  return (
-    <div className="min-h-screen flex bg-[#D6D0C8] text-[#211E1A] font-sans transition-colors duration-200">
-      {/* High-Polish Instructor Sidebar */}
-      <InstructorSidebar
-        isCollapsed={isSidebarCollapsed}
-        onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-        isMobileOpen={isMobileDrawerOpen}
-        onCloseMobile={() => setIsMobileDrawerOpen(false)}
-      />
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-        {/* Instructor Specific Top Bar */}
-        <InstructorNavbar
-          onOpenMobileSidebar={() => setIsMobileDrawerOpen(true)}
-        />
-
-        {/* Page Content */}
-        <div className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
-          <Outlet />
-        </div>
-      </div>
-    </div>
-  );
+  return <DashboardShell nav={NAV} />;
 }

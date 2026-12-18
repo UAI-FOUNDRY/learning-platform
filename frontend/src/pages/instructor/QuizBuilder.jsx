@@ -1,378 +1,361 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { mockAssessments } from '../../data/mockAssessments';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { instructorService } from '../../services/instructorService';
+import Button from '../../components/common/Button';
+import Card from '../../components/common/Card';
+import Input from '../../components/common/Input';
+import Loader from '../../components/common/Loader';
+import EmptyState from '../../components/common/EmptyState';
+import ErrorMessage from '../../components/common/ErrorMessage';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
+import Icon from '../../components/common/Icon';
 
-export default function QuizBuilder() {
-  const [quizTitle, setQuizTitle] = useState('Deep Learning Tensors & Autograd Quiz');
-  const [passingScore, setPassingScore] = useState(75);
-  const [timeLimitMinutes, setTimeLimitMinutes] = useState(25);
-  const [attemptsAllowed, setAttemptsAllowed] = useState(3);
-  const [questions, setQuestions] = useState([
-    {
-      id: 'q-1',
-      prompt: 'Which component computes mathematical gradients dynamically on backward passes?',
-      type: 'Multiple Choice',
-      points: 25,
-      options: ['torch.autograd', 'torch.nn.Module', 'torch.optim', 'torch.cuda'],
-      correctAnswer: 'torch.autograd',
-      explanation: 'torch.autograd powers PyTorch reverse-mode automatic differentiation engine.'
-    },
-    {
-      id: 'q-2',
-      prompt: 'PyTorch tensors require contiguous memory layout when applying views or reshaping.',
-      type: 'True/False',
-      points: 25,
-      options: ['True', 'False'],
-      correctAnswer: 'True',
-      explanation: 'Calling .view() on sliced non-contiguous tensors requires calling .contiguous() first.'
-    }
-  ]);
+const MAX_OPTIONS = 6;
+const blankQuestion = () => ({ prompt: '', options: ['', ''], correct: 0 });
 
-  const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-
-  const currentQ = questions[activeQuestionIndex] || questions[0];
-
-  const handleUpdateQuestion = (field, value) => {
-    setQuestions(prev => prev.map((q, idx) => {
-      if (idx === activeQuestionIndex) {
-        return { ...q, [field]: value };
-      }
-      return q;
-    }));
+function toEditable(question) {
+  const options = Array.isArray(question.options)
+    ? question.options.map(String)
+    : Object.values(question.options || {}).map(String);
+  const correctByValue = options.findIndex(
+    (o) => o.trim().toLowerCase() === String(question.correct_option).trim().toLowerCase()
+  );
+  const keys = Array.isArray(question.options) ? [] : Object.keys(question.options || {});
+  const correctByKey = keys.indexOf(question.correct_option);
+  return {
+    prompt: question.prompt,
+    options,
+    correct: Math.max(0, correctByValue >= 0 ? correctByValue : correctByKey),
   };
+}
 
-  const handleAddOption = () => {
-    if (!currentQ) return;
-    const currentOptions = currentQ.options || [];
-    const newOptions = [...currentOptions, `Option ${currentOptions.length + 1}`];
-    handleUpdateQuestion('options', newOptions);
+function QuestionEditor({ value, onChange, onSave, onCancel, saving, error }) {
+  const setOption = (i, text) => onChange({ ...value, options: value.options.map((o, idx) => (idx === i ? text : o)) });
+  const removeOption = (i) => {
+    const options = value.options.filter((_, idx) => idx !== i);
+    const correct = value.correct === i ? 0 : value.correct > i ? value.correct - 1 : value.correct;
+    onChange({ ...value, options, correct });
   };
-
-  const handleRemoveOption = (oIdx) => {
-    if (!currentQ || (currentQ.options || []).length <= 2) {
-      alert('A question must have at least 2 options.');
-      return;
-    }
-    const newOptions = currentQ.options.filter((_, i) => i !== oIdx);
-    handleUpdateQuestion('options', newOptions);
-  };
-
-  const handleAddNewQuestion = () => {
-    const newQ = {
-      id: `q-${Date.now().toString().slice(-4)}`,
-      prompt: 'New Question Prompt...',
-      type: 'Multiple Choice',
-      points: 25,
-      options: ['Option 1', 'Option 2', 'Option 3', 'Option 4'],
-      correctAnswer: 'Option 1',
-      explanation: 'Explanation for correct answer rationale.'
-    };
-    setQuestions(prev => [...prev, newQ]);
-    setActiveQuestionIndex(questions.length);
-  };
-
-  const handleDeleteCurrentQuestion = () => {
-    if (questions.length <= 1) {
-      alert('A quiz must contain at least 1 question.');
-      return;
-    }
-    const filtered = questions.filter((_, i) => i !== activeQuestionIndex);
-    setQuestions(filtered);
-    setActiveQuestionIndex(Math.max(0, activeQuestionIndex - 1));
-  };
-
-  const handleSaveQuiz = (e) => {
-    e.preventDefault();
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
-  };
-
-  const totalPoints = questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 animate-fade-in font-sans">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#B6AA9A]/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-[#EAE3DA] text-[#D92D2D] border border-[#B6AA9A]">
-              Assessment Studio
-            </span>
-            <span className="text-xs text-[#71675D]">
-              Author interactive multiple-choice, true/false & scenario assessments
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#211E1A] tracking-tight mt-1">
-            Quiz & Test Question Authoring
-          </h1>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleSaveQuiz}
-          className="px-6 py-2.5 bg-[#D92D2D] hover:bg-[#B91C1C] text-white font-extrabold text-xs rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2"
-        >
-          <span>Save Quiz Specifications</span>
-          <span>✓</span>
-        </button>
+    <div className="space-y-4">
+      <div>
+        <label htmlFor="question-prompt" className="text-sm font-medium text-brown-soft">
+          Question
+        </label>
+        <textarea
+          id="question-prompt"
+          value={value.prompt}
+          onChange={(e) => onChange({ ...value, prompt: e.target.value })}
+          rows={2}
+          autoFocus
+          className="mt-1.5 w-full rounded-lg border border-mocha-border bg-white px-3 py-2 text-sm focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20"
+        />
       </div>
-
-      {/* Quiz Configuration Settings Bar */}
-      <div className="bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 shadow-sm space-y-4">
-        <h2 className="text-sm font-black text-[#211E1A] uppercase tracking-wider border-b border-[#B6AA9A]/50 pb-2">
-          Global Quiz Parameters
-        </h2>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="sm:col-span-2">
-            <label htmlFor="q-title" className="block text-xs font-bold text-[#211E1A] mb-1">
-              Assessment Title
-            </label>
-            <input
-              id="q-title"
-              type="text"
-              value={quizTitle}
-              onChange={(e) => setQuizTitle(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] font-bold focus:outline-none focus:border-[#D92D2D]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="q-pass" className="block text-xs font-bold text-[#211E1A] mb-1">
-              Passing Threshold (%)
-            </label>
-            <input
-              id="q-pass"
-              type="number"
-              min="40"
-              max="100"
-              value={passingScore}
-              onChange={(e) => setPassingScore(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="q-time" className="block text-xs font-bold text-[#211E1A] mb-1">
-              Time Limit (Minutes)
-            </label>
-            <input
-              id="q-time"
-              type="number"
-              min="5"
-              max="180"
-              value={timeLimitMinutes}
-              onChange={(e) => setTimeLimitMinutes(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between text-xs text-[#514940] pt-1 font-semibold">
-          <span>Total Questions: <strong className="text-[#211E1A]">{questions.length}</strong></span>
-          <span>Cumulative Points: <strong className="text-[#D92D2D]">{totalPoints} pts</strong></span>
-          <span>Max Student Attempts: <strong className="text-[#211E1A]">{attemptsAllowed} attempts</strong></span>
-        </div>
-      </div>
-
-      {/* Main 2-Col Question Authoring Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Question Navigator (4 cols) */}
-        <div className="lg:col-span-4 bg-white border-2 border-[#B6AA9A] rounded-3xl p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-[#B6AA9A]/50 pb-2">
-            <h3 className="font-black text-xs uppercase tracking-wider text-[#211E1A]">
-              Questions List ({questions.length})
-            </h3>
-            <button
-              type="button"
-              onClick={handleAddNewQuestion}
-              className="px-2.5 py-1 bg-[#211E1A] hover:bg-black text-white text-[11px] font-bold rounded-lg transition-colors shadow-2xs"
-            >
-              + Add Question
-            </button>
-          </div>
-
-          <div className="space-y-2 max-h-[500px] overflow-y-auto">
-            {questions.map((q, idx) => (
-              <button
-                key={q.id || idx}
-                type="button"
-                onClick={() => setActiveQuestionIndex(idx)}
-                className={`w-full text-left p-3 rounded-2xl border text-xs transition-all flex items-start gap-2.5 ${
-                  idx === activeQuestionIndex
-                    ? 'bg-[#211E1A] text-white border-[#211E1A] shadow-xs'
-                    : 'bg-[#EAE3DA]/50 border-[#B6AA9A] text-[#514940] hover:bg-[#EAE3DA] hover:text-[#211E1A]'
-                }`}
-              >
-                <span className="font-bold text-xs shrink-0">Q{idx + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold truncate text-xs">{q.prompt}</p>
-                  <p className="text-[10px] opacity-75 mt-0.5">{q.type} • {q.points} pts</p>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Right Column: Question Editor (8 cols) */}
-        {currentQ && (
-          <div className="lg:col-span-8 bg-white border-2 border-[#B6AA9A] rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b border-[#B6AA9A]/50 pb-3">
-              <span className="text-xs font-black text-[#211E1A]">
-                Editing Question {activeQuestionIndex + 1} of {questions.length}
-              </span>
-              <button
-                type="button"
-                onClick={handleDeleteCurrentQuestion}
-                className="text-xs font-bold text-red-700 hover:underline"
-              >
-                Delete This Question
-              </button>
-            </div>
-
-            {/* Prompt */}
-            <div>
-              <label htmlFor="q-prompt" className="block text-xs font-bold text-[#211E1A] mb-1">
-                Question Statement / Prompt <span className="text-[#D92D2D]">*</span>
-              </label>
-              <textarea
-                id="q-prompt"
-                value={currentQ.prompt}
-                onChange={(e) => handleUpdateQuestion('prompt', e.target.value)}
-                rows={3}
-                className="w-full p-3 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] font-semibold focus:outline-none focus:border-[#D92D2D]"
+      <fieldset>
+        <legend className="text-sm font-medium text-brown-soft">Answers</legend>
+        <p className="text-xs text-brown-muted">Select the correct one.</p>
+        <div className="mt-2 space-y-2">
+          {value.options.map((option, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="correct-option"
+                checked={value.correct === i}
+                onChange={() => onChange({ ...value, correct: i })}
+                aria-label={`Mark answer ${i + 1} as correct`}
+                className="h-4 w-4 border-mocha-border text-emerald-600 focus:ring-emerald-600/30"
               />
+              <input
+                value={option}
+                onChange={(e) => setOption(i, e.target.value)}
+                placeholder={`Answer ${i + 1}`}
+                aria-label={`Answer ${i + 1}`}
+                className={`flex-1 rounded-lg border bg-white px-3 py-2 text-sm focus:border-burgundy focus:outline-none focus:ring-2 focus:ring-burgundy/20 ${
+                  value.correct === i ? 'border-emerald-400' : 'border-mocha-border'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => removeOption(i)}
+                disabled={value.options.length <= 2}
+                aria-label={`Remove answer ${i + 1}`}
+                className="rounded p-1.5 text-brown-muted hover:text-red-700 disabled:opacity-30"
+              >
+                <Icon name="close" className="h-4 w-4" />
+              </button>
             </div>
+          ))}
+        </div>
+        {value.options.length < MAX_OPTIONS && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, options: [...value.options, ''] })}
+            className="mt-2 text-sm font-medium text-burgundy hover:underline"
+          >
+            + Add answer
+          </button>
+        )}
+      </fieldset>
+      <ErrorMessage message={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button onClick={onSave} loading={saving}>
+          Save question
+        </Button>
+      </div>
+    </div>
+  );
+}
 
-            {/* Question Type & Points */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="q-type" className="block text-xs font-bold text-[#211E1A] mb-1">
-                  Question Format
-                </label>
-                <select
-                  id="q-type"
-                  value={currentQ.type}
-                  onChange={(e) => handleUpdateQuestion('type', e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] font-bold focus:outline-none focus:border-[#D92D2D]"
-                >
-                  <option value="Multiple Choice">Multiple Choice (Single Answer)</option>
-                  <option value="True/False">True / False</option>
-                  <option value="Multiple Select">Multiple Select</option>
-                </select>
-              </div>
+export default function QuizBuilder() {
+  const { id: courseId } = useParams();
+  const [searchParams] = useSearchParams();
+  const quizId = searchParams.get('quiz');
 
-              <div>
-                <label htmlFor="q-pts" className="block text-xs font-bold text-[#211E1A] mb-1">
-                  Marks Allocation
-                </label>
-                <input
-                  id="q-pts"
-                  type="number"
-                  min="5"
-                  max="100"
-                  value={currentQ.points}
-                  onChange={(e) => handleUpdateQuestion('points', e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
+  const [quiz, setQuiz] = useState(null);
+  const [course, setCourse] = useState(null);
+  const [error, setError] = useState('');
+  const [settings, setSettings] = useState({ title: '', passing_score: '70' });
+  const [settingsNotice, setSettingsNotice] = useState('');
+  const [editing, setEditing] = useState(null); // { id|null, value }
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [toDelete, setToDelete] = useState(null);
+
+  const load = useCallback(async () => {
+    if (!quizId) return;
+    setError('');
+    try {
+      const [q, c] = await Promise.all([instructorService.getQuiz(quizId), instructorService.getCourse(courseId)]);
+      setQuiz(q);
+      setCourse(c);
+      setSettings({ title: q.title, passing_score: String(q.passing_score) });
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [quizId, courseId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const backTo = `/instructor/courses/${courseId}/curriculum`;
+
+  if (!quizId) {
+    return (
+      <Card>
+        <EmptyState
+          title="No quiz selected"
+          description="Open a quiz from the course curriculum."
+          action={<Button to={backTo}>Go to curriculum</Button>}
+        />
+      </Card>
+    );
+  }
+  if (!quiz && error) return <ErrorMessage message={error} onRetry={load} />;
+  if (!quiz) return <Loader fullPage />;
+
+  const editable = course && (course.status === 'draft' || course.status === 'changes_requested');
+  const questions = quiz.questions || [];
+
+  const saveSettings = async (e) => {
+    e.preventDefault();
+    setSettingsNotice('');
+    setError('');
+    try {
+      await instructorService.updateQuiz(quizId, {
+        title: settings.title.trim(),
+        passing_score: Number(settings.passing_score),
+      });
+      setSettingsNotice('Saved.');
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const saveQuestion = async () => {
+    const { value, id } = editing;
+    const options = value.options.map((o) => o.trim());
+    if (!value.prompt.trim()) return setEditError('Write the question.');
+    if (options.some((o) => !o)) return setEditError('Fill in every answer or remove the empty ones.');
+    if (new Set(options.map((o) => o.toLowerCase())).size !== options.length)
+      return setEditError('Answers must be different from each other.');
+    setSaving(true);
+    setEditError('');
+    const payload = { prompt: value.prompt.trim(), options, correct_option: options[value.correct] };
+    try {
+      if (id) await instructorService.updateQuestion(quizId, id, payload);
+      else await instructorService.addQuestion(quizId, payload);
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    try {
+      await instructorService.deleteQuestion(quizId, toDelete.id);
+      setToDelete(null);
+      load();
+    } catch (err) {
+      setError(err.message);
+      setToDelete(null);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <Link to={backTo} className="text-sm text-brown-muted hover:text-burgundy">
+          ← Back to curriculum
+        </Link>
+        <h1 className="mt-1 text-2xl font-semibold text-brown-soft">{quiz.title}</h1>
+        <p className="mt-1 text-sm text-brown-muted">
+          {questions.length} question{questions.length === 1 ? '' : 's'} · pass mark {quiz.passing_score}%
+        </p>
+      </div>
+
+      <ErrorMessage message={error} />
+      {!editable && (
+        <p className="rounded-lg bg-mocha-surface px-4 py-3 text-sm text-brown-muted">
+          This course isn't editable right now, so the quiz is read-only.
+        </p>
+      )}
+
+      {editable && (
+        <Card>
+          <form onSubmit={saveSettings} className="grid gap-4 sm:grid-cols-[1fr_9rem_auto] sm:items-end">
+            <Input
+              label="Quiz title"
+              value={settings.title}
+              onChange={(e) => setSettings((s) => ({ ...s, title: e.target.value }))}
+            />
+            <Input
+              label="Pass mark (%)"
+              type="number"
+              min="0"
+              max="100"
+              value={settings.passing_score}
+              onChange={(e) => setSettings((s) => ({ ...s, passing_score: e.target.value }))}
+            />
+            <Button type="submit" variant="secondary">
+              Save
+            </Button>
+          </form>
+          {settingsNotice && <p className="mt-2 text-sm text-emerald-700">{settingsNotice}</p>}
+        </Card>
+      )}
+
+      <ol className="space-y-3">
+        {questions.map((question, index) => (
+          <li key={question.id}>
+            <Card>
+              {editing?.id === question.id ? (
+                <QuestionEditor
+                  value={editing.value}
+                  onChange={(value) => setEditing((e) => ({ ...e, value }))}
+                  onSave={saveQuestion}
+                  onCancel={() => setEditing(null)}
+                  saving={saving}
+                  error={editError}
                 />
-              </div>
-            </div>
-
-            {/* Options List */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#211E1A]">Answer Options & Correct Key</span>
-                {currentQ.type !== 'True/False' && (
-                  <button
-                    type="button"
-                    onClick={handleAddOption}
-                    className="text-xs font-bold text-[#D92D2D] hover:underline"
-                  >
-                    + Add Option Choice
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                {(currentQ.options || []).map((opt, oIdx) => {
-                  const isCorrect = currentQ.correctAnswer === opt;
-                  return (
-                    <div
-                      key={oIdx}
-                      className="flex items-center gap-2 p-2 bg-[#EAE3DA]/40 border border-[#B6AA9A] rounded-xl"
-                    >
+              ) : (
+                <div className="flex gap-3">
+                  <span className="text-sm font-medium text-brown-muted">{index + 1}.</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-brown-soft">{question.prompt}</p>
+                    <ul className="mt-2 space-y-1">
+                      {toEditable(question).options.map((option, i) => {
+                        const correct = i === toEditable(question).correct;
+                        return (
+                          <li
+                            key={i}
+                            className={`flex items-center gap-2 text-sm ${correct ? 'font-medium text-emerald-800' : 'text-brown-muted'}`}
+                          >
+                            {correct ? <Icon name="check" className="h-4 w-4" /> : <span className="w-4" />}
+                            {option}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                  {editable && (
+                    <div className="flex shrink-0 items-start">
                       <button
                         type="button"
-                        onClick={() => handleUpdateQuestion('correctAnswer', opt)}
-                        className={`w-6 h-6 rounded-full border flex items-center justify-center text-xs shrink-0 transition-colors ${
-                          isCorrect
-                            ? 'bg-emerald-600 border-emerald-600 text-white font-bold'
-                            : 'bg-white border-[#B6AA9A] text-transparent hover:border-[#D92D2D]'
-                        }`}
-                        title="Mark as correct answer"
-                      >
-                        ✓
-                      </button>
-
-                      <input
-                        type="text"
-                        value={opt}
-                        onChange={(e) => {
-                          const newOpts = [...currentQ.options];
-                          newOpts[oIdx] = e.target.value;
-                          handleUpdateQuestion('options', newOpts);
-                          if (isCorrect) {
-                            handleUpdateQuestion('correctAnswer', e.target.value);
-                          }
+                        onClick={() => {
+                          setEditError('');
+                          setEditing({ id: question.id, value: toEditable(question) });
                         }}
-                        className="flex-1 px-3 py-1.5 text-xs bg-white border border-[#B6AA9A] rounded-lg text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-                      />
-
-                      {currentQ.type !== 'True/False' && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveOption(oIdx)}
-                          className="text-[#71675D] hover:text-[#D92D2D] px-2 text-xs font-bold"
-                          title="Delete option"
-                        >
-                          ✕
-                        </button>
-                      )}
+                        className="rounded p-1.5 text-brown-muted hover:bg-mocha-surface hover:text-brown-soft"
+                        aria-label="Edit question"
+                      >
+                        <Icon name="edit" className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setToDelete(question)}
+                        className="rounded p-1.5 text-brown-muted hover:bg-mocha-surface hover:text-red-700"
+                        aria-label="Delete question"
+                      >
+                        <Icon name="trash" className="h-4 w-4" />
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          </li>
+        ))}
+      </ol>
 
-            {/* Explanation */}
-            <div>
-              <label htmlFor="q-expl" className="block text-xs font-bold text-[#211E1A] mb-1">
-                Explanation for Student Review
-              </label>
-              <textarea
-                id="q-expl"
-                value={currentQ.explanation || ''}
-                onChange={(e) => handleUpdateQuestion('explanation', e.target.value)}
-                placeholder="Explain why the chosen option is correct for student post-assessment review..."
-                rows={2}
-                className="w-full p-2.5 text-xs bg-white border border-[#B6AA9A] rounded-xl text-[#211E1A] focus:outline-none focus:border-[#D92D2D]"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+      {editable &&
+        (editing && !editing.id ? (
+          <Card>
+            <h2 className="mb-4 text-sm font-semibold text-brown-soft">New question</h2>
+            <QuestionEditor
+              value={editing.value}
+              onChange={(value) => setEditing((e) => ({ ...e, value }))}
+              onSave={saveQuestion}
+              onCancel={() => setEditing(null)}
+              saving={saving}
+              error={editError}
+            />
+          </Card>
+        ) : (
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={() => {
+              setEditError('');
+              setEditing({ id: null, value: blankQuestion() });
+            }}
+          >
+            <Icon name="plus" className="h-4 w-4" /> Add question
+          </Button>
+        ))}
 
-      {/* Success Notification */}
-      {saveSuccess && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#211E1A] text-white border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-slide-up">
-          <span className="text-2xl">✓</span>
-          <div>
-            <p className="font-extrabold text-xs">Quiz Specifications Saved!</p>
-            <p className="text-[10px] text-stone-300">Assessment ready for enrollment linking.</p>
-          </div>
-        </div>
+      {questions.length === 0 && !editing && (
+        <p className="text-center text-sm text-brown-muted">
+          Learners can't take this quiz until it has at least one question.
+        </p>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(toDelete)}
+        onCancel={() => setToDelete(null)}
+        onConfirm={confirmDelete}
+        title="Delete this question?"
+        message={toDelete?.prompt}
+        confirmLabel="Delete"
+      />
     </div>
   );
 }

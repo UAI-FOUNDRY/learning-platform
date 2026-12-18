@@ -1,10 +1,6 @@
 import React from 'react';
-import PageContainer from '../../components/layout/PageContainer';
+import Users from './Users';
 
 export default function Instructors() {
-  return (
-    <PageContainer title="Instructor Management">
-      <p className="text-[#514940] text-sm">Manage approved and pending instructor profiles.</p>
-    </PageContainer>
-  );
+  return <Users fixedRole="instructor" title="Instructors" subtitle="People who can create courses." />;
 }

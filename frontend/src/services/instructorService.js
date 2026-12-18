@@ -16,7 +16,44 @@ function upload(purpose, targetId, file, extra = {}) {
   form.append('file', file);
   return apiClient('/uploads', { body: form });
 }
+async function uploadLectureVideoDirect(lectureId, file) {
+  const signed = await apiClient('/uploads/signed-upload', {
+    method: 'POST',
+    body: {
+      purpose: 'lecture_video',
+      target_id: lectureId,
+      file_name: file.name,
+      content_type: file.type || 'video/mp4',
+    },
+  });
 
+  if (file.size > signed.max_size_mb * 1024 * 1024) {
+    throw new Error(`Video exceeds the ${signed.max_size_mb} MB limit.`);
+  }
+
+  const response = await fetch(signed.upload_url, {
+    method: signed.method,
+    headers: {
+      'Content-Type': file.type || 'video/mp4',
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    throw new Error('Video upload to storage failed.');
+  }
+
+  return apiClient('/uploads/confirm', {
+    method: 'POST',
+    body: {
+      purpose: 'lecture_video',
+      target_id: lectureId,
+      ref: signed.ref,
+      file_name: file.name,
+      size: file.size,
+    },
+  });
+}
 export const instructorService = {
   // ---------------------------------------------------------------- courses
   /** All courses owned by this instructor (any status). */
@@ -45,7 +82,7 @@ export const instructorService = {
   createLecture: (sectionId, data) => apiClient(`/sections/${enc(sectionId)}/lectures`, { body: data }),
   updateLecture: (id, data) => apiClient(`/lectures/${enc(id)}`, { method: 'PUT', body: data }),
   deleteLecture: (id) => apiClient(`/lectures/${enc(id)}`, { method: 'DELETE' }),
-  uploadLectureVideo: (lectureId, file) => upload('lecture_video', lectureId, file),
+  uploadLectureVideo: uploadLectureVideoDirect,
 
   createQuiz: (sectionId, data) => apiClient(`/sections/${enc(sectionId)}/quizzes`, { body: data }),
   getQuiz: (id) => apiClient(`/quizzes/${enc(id)}`),
